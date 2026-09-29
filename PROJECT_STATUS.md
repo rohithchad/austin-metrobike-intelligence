@@ -124,7 +124,37 @@ local genuine history now contains **3 raw snapshots** and **185 observations**.
 `git diff --check` (passed), using Python 3.13. Tests cover valid, invalid,
 missing-identifier, stale, duplicate, and mixed good/bad collector events.
 
-**Commit:** pending
+**Commit:** `03a8a99f06a5aaa86b11ab864772e6236abf27af` (`feat: add station observation validation`)
 
 **Next step:** Milestone 6 may introduce Kafka publication while preserving quality codes,
 quarantine records, and counters as part of the event contract.
+
+## Milestone 6 — Kafka streaming infrastructure
+
+**Status:** Complete
+
+**Delivered:** A real Apache Kafka 3.9 single-node KRaft broker in the optional `streaming`
+Compose profile, using the official Intel Mac-compatible image. It has bounded local JVM,
+CPU, and memory settings; health checks; internal/external/controller listeners; a dedicated
+persistent volume; and idempotent creation of station-observation and invalid-event topics.
+
+**Network:** Host clients use `localhost:9092`; containers on
+`austin-metrobike-intelligence_default` use `kafka:29092`; the unpublished KRaft controller
+uses `kafka:29093`. `metrobike.station-observations` has 3 partitions and
+`metrobike.invalid-events` has 1, each with replication factor 1.
+
+**Verification:** The broker reached healthy state, internal topic descriptions succeeded,
+and a host-side Kafka metadata request through `localhost:9092` returned both topics. Both
+topics survived an ordinary Kafka stop/start. After that restart, PostgreSQL still held
+**100** station availability records and the independent SQLite collector still held
+**185**, confirming service isolation and no historical-data deletion.
+
+**Tests:** `python -m pytest` with PostgreSQL integration (14 passed),
+`python -m ruff check .` (passed), `docker compose --profile streaming config --quiet`
+(passed), Kafka health/topic checks (passed), and `git diff --check` (passed).
+
+**Commit:** pending
+
+**Next step:** Milestone 7 may implement publishing accepted station observations and
+quarantined events to the existing topics without coupling the independent collector's
+durable storage to broker availability.

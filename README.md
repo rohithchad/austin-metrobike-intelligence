@@ -95,6 +95,31 @@ python -m metrobike_intelligence.storage.import_sqlite data/observations.sqlite3
 Docker images and compose settings are multi-platform and use modest, single-node local
 defaults suitable for an Intel Mac. Service volumes are intentionally ignored by Git.
 
+## Kafka streaming infrastructure
+
+Start only the broker and idempotent topic initializer:
+
+```sh
+docker compose --profile streaming up -d --wait kafka kafka-init
+```
+
+Host applications connect to `localhost:9092`. Containers on the Compose project network
+`austin-metrobike-intelligence_default` connect to `kafka:29092`; the KRaft controller uses
+the private, unpublished `kafka:29093` listener. The initializer creates:
+
+- `metrobike.station-observations` with 3 partitions
+- `metrobike.invalid-events` with 1 partition
+
+Both use replication factor 1 for the single-node local environment. Broker logs are stored
+in the named `kafka-data` volume. Stop streaming without deleting topics or collector data:
+
+```sh
+docker compose --profile streaming stop kafka
+```
+
+Restart with `docker compose --profile streaming up -d --wait kafka`; do not use
+`docker compose down -v`, because `-v` intentionally deletes named volumes.
+
 ## Project convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

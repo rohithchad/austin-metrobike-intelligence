@@ -75,3 +75,13 @@ duplicate records in SQLite quarantine storage, and record per-snapshot quality 
 **Why:** one malformed station event must not prevent genuine healthy stations from building
 the historical training set. The raw feed remains available for investigation, while issue
 details and aggregate counts support later monitoring and remediation.
+
+## ADR-010: Single-node KRaft Kafka with dual listeners
+
+**Decision:** run the official Apache Kafka 3.9 image in KRaft mode with an internal
+`kafka:29092` listener, an external `localhost:9092` listener, and persistent named storage.
+
+**Why:** separate advertised listeners give host and container clients addresses they can
+actually resolve. A streaming-only Compose profile, bounded heap/CPU/memory, idempotent
+topic initialization, and a dedicated volume keep Intel Mac development practical and
+independent from ongoing collection and PostgreSQL services.

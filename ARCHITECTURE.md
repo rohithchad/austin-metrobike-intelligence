@@ -52,6 +52,16 @@ station-time duplicates, enter a durable quarantine table with machine-readable 
 human-readable details. Per-snapshot counters are stored separately, so monitoring can
 distinguish accepted, rejected, and rejection-category counts without replaying raw feeds.
 
+## Kafka network topology
+
+Kafka runs as a single-node KRaft broker in the optional `streaming` Compose profile. On
+the Compose network `austin-metrobike-intelligence_default`, containers resolve the broker
+as `kafka:29092` through the INTERNAL listener. Host processes use the published EXTERNAL
+listener at `localhost:9092`. The controller listener is private at `kafka:29093`.
+`metrobike.station-observations` has three partitions and `metrobike.invalid-events` has
+one; both use replication factor one for local development. Kafka data resides in its own
+named volume, so stopping the broker cannot alter the SQLite collector or PostgreSQL data.
+
 ## Repository layout
 
 ```
