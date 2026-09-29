@@ -1,0 +1,41 @@
+# Architecture
+
+## Target data flow
+
+1. A Python collector polls Austin MetroBike's public GBFS discovery endpoint, follows
+   the advertised feeds, and emits normalized timestamped station events.
+2. Kafka receives events on versioned topics, separating collection from downstream work.
+3. PySpark consumes events, applies schema and quality checks, calculates derived metrics,
+   and writes curated records to PostgreSQL and append-only Parquet history.
+4. XGBoost training uses curated historical features. Registered model artifacts remain
+   outside Git and inference writes forecast records back to the serving store.
+5. FastAPI exposes validated read endpoints for station state and forecasts.
+6. Streamlit uses those API endpoints for maps, availability views, and operational trends.
+
+## Repository layout
+
+```
+src/metrobike_intelligence/
+  collector/   GBFS ingestion
+  streaming/   Kafka producers and Spark jobs
+  storage/     database and Parquet adapters
+  ml/          features, training, inference
+  api/         FastAPI application
+  dashboard/   Streamlit application
+tests/         automated tests
+```
+
+## Operational boundaries
+
+The raw upstream response is not a source of truth until it passes validation. Kafka is
+the event transport, PostgreSQL is the query-serving store, and Parquet is the compact
+analytical archive. Secrets belong only in environment variables or deployment secret
+stores. Collected data, model artifacts, and stateful container volumes are excluded from
+Git.
+
+## Local development
+
+`docker-compose.yml` runs PostgreSQL and a single KRaft Kafka broker; application code
+runs from the host during development. This keeps Intel Mac resource use practical and
+avoids a separate ZooKeeper process. Production sizing, replication, orchestration, and
+secret management will be addressed in later milestones.

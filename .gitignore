@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.venv/
+venv/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Runtime data and generated artifacts
+data/
+artifacts/
+models/
+checkpoints/
+*.parquet
+*.csv
+*.jsonl
+*.pkl
+*.joblib
+
+# Local services and IDEs
+postgres-data/
+kafka-data/
+.DS_Store
+.idea/
+.vscode/

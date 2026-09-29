@@ -1,0 +1,38 @@
+# Initial Architecture Decisions
+
+## ADR-001: GBFS is the upstream contract
+
+**Decision:** discover Austin MetroBike feeds through the operator's GBFS discovery
+document rather than hard-coding individual feed URLs.
+
+**Why:** the discovery document is the canonical integration point and permits feed URL
+changes without code changes.
+
+## ADR-002: Kafka separates ingestion and processing
+
+**Decision:** publish normalized collection events to Kafka before processing.
+
+**Why:** it provides replayability, resilience to temporary downstream failures, and an
+explicit contract between collection and transformation.
+
+## ADR-003: PostgreSQL plus Parquet
+
+**Decision:** use PostgreSQL for serving curated operational queries and Parquet for
+historical, columnar analytics.
+
+**Why:** each storage format is optimized for its workload without forcing dashboard
+queries to scan raw history.
+
+## ADR-004: XGBoost for initial forecasting
+
+**Decision:** begin availability forecasting with XGBoost and time-aware feature sets.
+
+**Why:** it is performant, interpretable enough for an initial system, and robust for
+tabular features. Model files are runtime artifacts, never source-controlled assets.
+
+## ADR-005: Docker Compose is local infrastructure only
+
+**Decision:** Docker Compose supplies local Kafka and PostgreSQL with single-node,
+multi-platform images.
+
+**Why:** this works well on an Intel Mac and keeps the early development loop simple.
