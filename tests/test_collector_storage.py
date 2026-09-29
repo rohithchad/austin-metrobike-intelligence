@@ -48,4 +48,5 @@ def test_persists_raw_and_normalized_observations_once(tmp_path: Path) -> None:
         assert second.rejected_records == 1
         assert store.raw_snapshot_count() == 1
         assert store.observation_count() == 1
+        assert store.pending_kafka_event_count() == 1
         assert store.quality_counts()["rejected_duplicate_observation"] == 1

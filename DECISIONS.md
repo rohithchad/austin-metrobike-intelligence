@@ -85,3 +85,12 @@ details and aggregate counts support later monitoring and remediation.
 actually resolve. A streaming-only Compose profile, bounded heap/CPU/memory, idempotent
 topic initialization, and a dedicated volume keep Intel Mac development practical and
 independent from ongoing collection and PostgreSQL services.
+
+## ADR-011: Transactional outbox before Kafka delivery
+
+**Decision:** enqueue each new accepted observation in SQLite in the same transaction as
+the observation, then publish it with one idempotent Kafka producer per collector process.
+
+**Why:** Kafka availability must not determine whether genuine observations are retained.
+Stable event IDs, station keys, acknowledgements, delivery callbacks, and retained failed
+outbox rows make retries safe while keeping the original independent collector path intact.

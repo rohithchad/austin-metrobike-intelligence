@@ -120,6 +120,23 @@ docker compose --profile streaming stop kafka
 Restart with `docker compose --profile streaming up -d --wait kafka`; do not use
 `docker compose down -v`, because `-v` intentionally deletes named volumes.
 
+## Publish genuine observations
+
+Enable Kafka delivery for a host-run collector with:
+
+```sh
+python -m metrobike_intelligence.collector.service \
+  --database data/observations.sqlite3 \
+  --kafka-bootstrap-servers localhost:9092
+```
+
+Each newly accepted observation is committed to SQLite and a durable `kafka_outbox` in the
+same transaction. The producer publishes versioned JSON to
+`metrobike.station-observations`, keyed by stable station ID, and marks the outbox row only
+after Kafka acknowledges delivery. If Kafka is unavailable, collection continues and the
+event remains pending for the next cycle. Do not run multiple collector processes against
+the same SQLite database.
+
 ## Project convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

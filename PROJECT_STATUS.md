@@ -153,8 +153,36 @@ topics survived an ordinary Kafka stop/start. After that restart, PostgreSQL sti
 `python -m ruff check .` (passed), `docker compose --profile streaming config --quiet`
 (passed), Kafka health/topic checks (passed), and `git diff --check` (passed).
 
-**Commit:** pending
+**Commit:** `70ca140e3653da5ff937bed2805aaeab78c943b3` (`feat: configure containerized streaming infrastructure`)
 
 **Next step:** Milestone 7 may implement publishing accepted station observations and
 quarantined events to the existing topics without coupling the independent collector's
 durable storage to broker availability.
+
+## Milestone 7 — Kafka producer
+
+**Status:** Complete
+
+**Delivered:** Versioned station-observation events with deterministic event IDs, stable
+station keys, GBFS source timestamps, ingestion timestamps, bike/dock counts, and operating
+flags. Newly accepted records enter a SQLite transactional outbox with the observation.
+One idempotent producer per collector process uses retries, all-replica acknowledgements,
+delivery callbacks, structured delivery logging, and durable failure details. Kafka failure
+does not prevent local collection, and pending rows are retried by later cycles.
+
+**Live verification:** One bounded genuine GBFS collection and producer process stored and
+enqueued **85** new observations, then received successful Kafka delivery callbacks for all
+**85**. A real console consumer read exactly **85 genuine messages** from
+`metrobike.station-observations`. The outbox had **0 pending events** afterward, and the
+local genuine history contained **270 observations**. No duplicate collector was running.
+
+**Tests:** `python -m pytest` with PostgreSQL integration (17 passed),
+`python -m ruff check .` (passed), Kafka/collector Compose configuration (passed), and
+`git diff --check` (passed). Producer tests cover versioned payloads, station keys, stable
+event identifiers, successful callbacks, failed delivery retention, and continued durable
+collection during broker failure.
+
+**Commit:** pending
+
+**Next step:** Milestone 8 may consume station observation events for downstream processing;
+it should use `event_id` for idempotence and treat schema version `1.0` as the contract.

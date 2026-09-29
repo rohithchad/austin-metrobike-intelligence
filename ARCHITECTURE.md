@@ -62,6 +62,15 @@ listener at `localhost:9092`. The controller listener is private at `kafka:29093
 one; both use replication factor one for local development. Kafka data resides in its own
 named volume, so stopping the broker cannot alter the SQLite collector or PostgreSQL data.
 
+## Station observation producer
+
+Accepted station observations enter SQLite and `kafka_outbox` atomically before any broker
+request. A single idempotent Kafka producer per collector process drains pending rows after
+local persistence, uses `station_id` as the partition key, and records delivery success or
+the latest failure. Event IDs are deterministic UUIDs of station ID plus GBFS
+`last_reported`; payload schema `1.0` includes source, ingestion, inventory, and operating
+status fields. Kafka downtime therefore delays streaming without losing durable collection.
+
 ## Repository layout
 
 ```

@@ -8,8 +8,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from metrobike_intelligence.collector.gbfs import StationMetadata, StationSnapshot
+from metrobike_intelligence.collector.gbfs import StationMetadata, StationSnapshot, StationStatus
 from metrobike_intelligence.collector.validation import RejectedRecord, ValidatedSnapshot
+from metrobike_intelligence.streaming.events import (
+    STATION_OBSERVATION_TOPIC,
+    build_station_observation_event,
+)
 
 
 @dataclass(frozen=True)
@@ -18,6 +22,17 @@ class PersistResult:
     observations_inserted: int
     rejected_records: int
     quality_counts: dict[str, int]
+    events_enqueued: int
+
+
+@dataclass(frozen=True)
+class KafkaOutboxEvent:
+    event_id: str
+    topic: str
+    message_key: str
+    payload_json: str
+    attempt_count: int
+    last_error: str | None
 
 
 class SQLiteObservationStore:
@@ -108,6 +123,20 @@ class SQLiteObservationStore:
                 recorded_at TEXT NOT NULL,
                 PRIMARY KEY (raw_snapshot_id, metric_name)
             );
+
+            CREATE TABLE IF NOT EXISTS kafka_outbox (
+                event_id TEXT PRIMARY KEY,
+                topic TEXT NOT NULL,
+                message_key TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                published_at TEXT,
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_kafka_outbox_pending
+                ON kafka_outbox(created_at) WHERE published_at IS NULL;
             """
         )
         self._connection.commit()
@@ -143,6 +172,7 @@ class SQLiteObservationStore:
         for metadata in validated.accepted_metadata:
             self._upsert_station(metadata, ingested)
         observations_inserted = 0
+        events_enqueued = 0
         rejected = list(validated.rejected_records)
         for status in validated.accepted_statuses:
             cursor = self._connection.execute(
@@ -169,7 +199,13 @@ class SQLiteObservationStore:
                 ),
             )
             observations_inserted += cursor.rowcount
-            if cursor.rowcount == 0:
+            if cursor.rowcount == 1:
+                events_enqueued += self._enqueue_observation_event(
+                    status,
+                    snapshot.status.last_updated,
+                    datetime.fromisoformat(ingested),
+                )
+            else:
                 rejected.append(
                     RejectedRecord(
                         "station_availability",
@@ -189,7 +225,13 @@ class SQLiteObservationStore:
             self._quarantine(raw_id, rejected_record, ingested)
         self._record_quality_counts(raw_id, quality_counts, ingested)
         self._connection.commit()
-        return PersistResult(raw_inserted, observations_inserted, len(rejected), quality_counts)
+        return PersistResult(
+            raw_inserted,
+            observations_inserted,
+            len(rejected),
+            quality_counts,
+            events_enqueued,
+        )
 
     def observation_count(self) -> int:
         row = self._connection.execute("SELECT COUNT(*) FROM station_observations").fetchone()
@@ -205,6 +247,48 @@ class SQLiteObservationStore:
             "FROM snapshot_quality_metrics GROUP BY metric_name"
         ).fetchall()
         return {str(name): int(count) for name, count in rows}
+
+    def pending_kafka_events(self, limit: int = 500) -> tuple[KafkaOutboxEvent, ...]:
+        rows = self._connection.execute(
+            """
+            SELECT event_id, topic, message_key, payload_json, attempt_count, last_error
+            FROM kafka_outbox
+            WHERE published_at IS NULL
+            ORDER BY created_at, event_id
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return tuple(KafkaOutboxEvent(*row) for row in rows)
+
+    def pending_kafka_event_count(self) -> int:
+        row = self._connection.execute(
+            "SELECT COUNT(*) FROM kafka_outbox WHERE published_at IS NULL"
+        ).fetchone()
+        return int(row[0])
+
+    def mark_kafka_published(self, event_id: str, published_at: datetime | None = None) -> None:
+        timestamp = (published_at or datetime.now(UTC)).astimezone(UTC).isoformat()
+        self._connection.execute(
+            """
+            UPDATE kafka_outbox
+            SET published_at = ?, attempt_count = attempt_count + 1, last_error = NULL
+            WHERE event_id = ?
+            """,
+            (timestamp, event_id),
+        )
+        self._connection.commit()
+
+    def mark_kafka_failed(self, event_id: str, error: str) -> None:
+        self._connection.execute(
+            """
+            UPDATE kafka_outbox
+            SET attempt_count = attempt_count + 1, last_error = ?
+            WHERE event_id = ?
+            """,
+            (error, event_id),
+        )
+        self._connection.commit()
 
     def _raw_snapshot_id(self, source_status_updated_at: str) -> int:
         row = self._connection.execute(
@@ -286,6 +370,29 @@ class SQLiteObservationStore:
                 """,
                 (raw_snapshot_id, metric_name, metric_count, recorded_at),
             )
+
+    def _enqueue_observation_event(
+        self,
+        status: StationStatus,
+        source_status_updated_at: datetime,
+        ingested_at: datetime,
+    ) -> int:
+        event = build_station_observation_event(status, source_status_updated_at, ingested_at)
+        cursor = self._connection.execute(
+            """
+            INSERT OR IGNORE INTO kafka_outbox (
+                event_id, topic, message_key, payload_json, created_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                event["event_id"],
+                STATION_OBSERVATION_TOPIC,
+                event["station_id"],
+                json.dumps(event, sort_keys=True, separators=(",", ":")),
+                ingested_at.isoformat(),
+            ),
+        )
+        return cursor.rowcount
 
 
 def _sqlite_boolean(value: bool | None) -> int | None:
