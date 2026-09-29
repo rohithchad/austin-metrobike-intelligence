@@ -578,3 +578,69 @@ passed.
 **Next step:** Stop here and await the user's Milestone 15 scope. Keep collecting genuine
 availability and refresh the feature dataset only after sufficient multi-day coverage exists;
 do not lower the gate merely to manufacture a production model.
+
+## Milestone 15 — location-aware station recommendations
+
+**Status:** Complete. Pickup and return recommendations are implemented and validated against
+genuine live Austin station records. No production XGBoost model exists, so every genuine
+validation result was truthfully labeled as a persistence baseline.
+
+**Delivered:** A reusable ranking module and `GET /recommendations` FastAPI endpoint combine
+user coordinates, a deterministic walking-time estimate, arrival time, exact-observation
+forecast lineage, operational status, inventory freshness, observation support and
+shortage/full-station risk. The result returns at most three eligible stations with stable
+ranks and plain-language explanations. Exclusion counts distinguish closed/non-serving,
+outside-radius, stale, insufficient-history, unsupported-horizon and predicted-unavailable
+cases. PostgreSQL loading joins each station's latest observation to its versioned XGBoost
+and persistence forecasts without silently accepting stale or mismatched model output.
+
+**Serving rules:** The default search radius is a 2 km estimated walk. Walking distance is
+WGS84 great-circle distance × 1.2, converted at 1.4 m/s. Inventory and forecasts must be no
+more than 180 seconds old; a served forecast must reference the exact latest observation.
+The nearest 30/60/90/120/180-minute horizon must be within 15 minutes of estimated arrival.
+Arrivals beyond 180 minutes are unsupported. Normal serving requires at least two station
+observations. XGBoost is preferred only when genuinely available; all other estimates are
+explicitly `persistence_baseline`. Its logistic shortage/full risk is labeled an
+uncalibrated persistence margin heuristic, not a model probability.
+
+**Genuine validation:** At `2026-09-29T20:38:25.559242Z`, the verified live GBFS snapshot
+contained 86 joined station records. From downtown coordinates `30.2672,-97.7431`, pickup
+validation found 37 stations within the route radius, 20 eligible, 17 predicted unavailable,
+and 49 outside the radius. The three returned genuine stations were E 11th/San Marcos
+(1,475 m, 18 minutes, 5 bikes), Rainey/Cummings (1,547 m, 19 minutes, 5 bikes), and Barton
+Springs/Bouldin@ Palmer Auditorium (1,560 m, 19 minutes, 4 bikes). All were labeled
+`persistence_baseline`; no learned forecast or metric was fabricated. The direct live check
+uses `--minimum-observations 1` because one snapshot cannot prove history; the application
+retains its default two-observation requirement.
+
+A second genuine check at `2026-09-29T20:41:24.062635Z` exercised return recommendations:
+all 37 nearby stations were eligible and the top three were W 4th/Congress (138 m, 2 minutes,
+14 docks), W 7th/Congress (214 m, 3 minutes, 16 docks), and W 6th/Lavaca (338 m, 5 minutes,
+6 docks). They were likewise explicitly labeled as persistence baselines with
+`full_station_risk`; no XGBoost estimate was inferred.
+
+**Run and inspect:** Start FastAPI with
+`uvicorn metrobike_intelligence.api.main:app --reload`, then request
+`/recommendations?latitude=30.2672&longitude=-97.7431&mode=pickup`. A direct, non-persisting
+live validation is available with:
+
+```sh
+python -m metrobike_intelligence.recommendations \
+  --live-gbfs --latitude 30.2672 --longitude -97.7431 \
+  --mode pickup --minimum-observations 1
+```
+
+**Tests:** Full suite with PostgreSQL integration: **51 passed**. Coverage includes
+distance/walking estimates, top-three ranking, pickup and return inventory semantics,
+XGBoost preference, explicit persistence fallback, exact observation lineage, model/source
+freshness, closed stations, no nearby stations, stale inventory, insufficient observations,
+unsupported arrivals, API serialization and versioned database forecasts. Test fixtures are
+synthetic; only the separate validation command reads genuine live data.
+
+**Commit reference:** This status is included in
+`feat: rank stations by arrival-time availability`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: rank stations by arrival-time availability$'`.
+
+**Next step:** Stop here and await the user's Milestone 16 scope. Keep the single collector
+running so broader genuine history can eventually support calibrated learned forecasts; do
+not present the current persistence heuristic as XGBoost output.

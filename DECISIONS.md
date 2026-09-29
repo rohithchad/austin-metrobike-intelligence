@@ -217,3 +217,25 @@ artifacts remain in a named volume outside Git. Bound inference to current usabl
 Estimate bike/dock shortage as P(inventory <= 1) under a Gaussian validation-residual model;
 publish it as an uncalibrated estimate with residual-scale ranges, not a guaranteed or
 empirically calibrated probability.
+
+## ADR-020: Rank only fresh, operational stations at estimated walking arrival
+
+Calculate nearby distance locally with WGS84 great-circle distance, a documented 1.2 route
+factor and 1.4 metres/second walking speed. This is deterministic, offline-capable and
+adequate for first ranking, but it is explicitly an estimate rather than a street-routing
+claim. Default to a 2 km estimated walking route and reject arrivals beyond the longest
+supported forecast horizon.
+
+Tie every served model forecast to the candidate's exact latest observation, require both
+forecast and inventory freshness, and select the closest horizon only within 15 minutes.
+Prefer a genuine XGBoost forecast when one exists; otherwise label current inventory held
+constant to arrival as `persistence_baseline`. Never imply that this fallback is learned.
+Use model-provided shortage risk only for XGBoost. Label the fallback's logistic inventory
+margin as an uncalibrated heuristic.
+
+For pickup require installed/renting state and positive predicted bikes; for return require
+installed/returning state and positive predicted docks. Require two stored observations by
+default so a one-off record is not presented as established coverage. Rank eligible stations
+with fixed weights for distance (30%), risk (35%), inventory margin (25%) and freshness
+(10%), then break ties by distance and stable station ID. Return the three highest scores
+with the components stated in plain language and preserve exclusion counts for monitoring.

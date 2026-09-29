@@ -539,6 +539,41 @@ comparison records the narrow 30-minute persistence result (validation/test bike
 MAE/RMSE all 0.0000) and the four longer horizons as insufficient. This is a blocker, not
 evidence that XGBoost underperforms or matches persistence.
 
+## Location-aware station recommendations
+
+`GET /recommendations` accepts `latitude`, `longitude`, and `mode=pickup|return`, with an
+optional `max_distance_meters` up to 10 km and timezone-aware `requested_at`. It returns up
+to three eligible stations, their estimated walk and arrival time, predicted bikes or docks,
+the forecast source and horizon, source age, shortage/full-station risk, score, and readable
+ranking explanations. The default route radius is 2 km.
+
+The walking estimate uses straight-line distance × 1.2 at 1.4 m/s; it is not a street-route
+guarantee. Recommendations require fresh (at most 180 seconds old), operational inventory
+and two observations. They reject closed/non-serving stations, predicted empty pickup or
+full return locations, stale records, unsupported arrivals beyond 180 minutes, and stations
+outside the radius. The nearest forecast horizon is used only within 15 minutes of arrival.
+Fresh XGBoost output tied to the exact source observation takes priority. Since Milestone 14
+correctly produced no genuine model, current service output is explicitly
+`persistence_baseline`; its shortage/full risk is an uncalibrated inventory-margin heuristic.
+
+Run the API against PostgreSQL:
+
+```sh
+uvicorn metrobike_intelligence.api.main:app --reload
+curl 'http://127.0.0.1:8000/recommendations?latitude=30.2672&longitude=-97.7431&mode=pickup'
+```
+
+Validate the ranking directly against the current public feed without writing observations:
+
+```sh
+python -m metrobike_intelligence.recommendations \
+  --live-gbfs --latitude 30.2672 --longitude -97.7431 \
+  --mode pickup --minimum-observations 1
+```
+
+The one-observation override is restricted to this live inspection command. It makes the
+validation truthful while the normal database/API path retains the two-observation gate.
+
 ## Session convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

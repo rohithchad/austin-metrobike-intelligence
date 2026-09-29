@@ -192,6 +192,24 @@ Bike and dock shortage risk is the Gaussian residual-model estimate of inventory
 most one, with a continuity correction. It is bounded to [0,1] and explicitly uncalibrated;
 the serving view exposes its threshold, model version, source time, and source age.
 
+## Location-aware recommendation layer
+
+FastAPI exposes a read-only recommendation service over the latest PostgreSQL station
+observation and versioned forecasts. It estimates a walking route as great-circle distance
+times 1.2 at 1.4 metres/second, then matches the resulting arrival time to a supported
+30/60/90/120/180-minute forecast within 15 minutes. A fresh XGBoost forecast for the exact
+source observation is preferred. Until a genuine model exists, or when that forecast is
+stale or mismatched, the response explicitly labels its estimate as a persistence baseline.
+
+Pickup ranking considers predicted bikes and bike-shortage risk; return ranking considers
+predicted docks and full-station risk. Distance, inventory margin, source freshness and risk
+form a transparent deterministic score. Non-operational stations, inventory older than
+180 seconds, stations with fewer than two recorded observations, predicted zero inventory,
+walks beyond the search radius, and arrivals beyond 180 minutes are excluded with counted
+reasons. The response contains at most three stations and explains distance, forecast
+source, risk method and freshness for every ranking. The approximation is not turn-by-turn
+routing and the persistence risk is an uncalibrated margin heuristic.
+
 ## Repository layout
 
 ```
