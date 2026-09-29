@@ -167,3 +167,17 @@ inventory, forward-fill change events, or derive inventory from trips. Retain bu
 untrainable any horizon crossing a closure or capacity change. Record missing labels and
 coverage honestly; implementation readiness is not evidence that current genuine history
 is sufficient to fit a model.
+
+## ADR-017: Chronological, support-gated baseline evaluation
+
+Evaluate persistence, a two-or-more-observation 60-minute rolling mean, and a training-only
+station/target-hour historical mean before fitting a learned model. Split usable origins
+chronologically 60/20/20 without shuffling. Persistence and rolling predictors use only the
+point-in-time feature row; freeze historical same-hour aggregates after the training split.
+Compute validation and test MAE/RMSE separately for bikes and docks only when every split
+and prediction subset reaches the declared minimum support.
+
+Persist counts, origin and label windows, scores and explicit insufficiency reasons for all
+five horizons. Publish persistence forecasts for application fallback even when evaluation
+coverage is sparse, but expose source time, age and station operating flags. A zero error in
+a narrow change-event sample is descriptive, not evidence of broad predictive performance.

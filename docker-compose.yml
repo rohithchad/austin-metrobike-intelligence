@@ -147,6 +147,16 @@ services:
       postgres:
         condition: service_healthy
 
+  baseline-evaluate:
+    build: .
+    profiles: ["features"]
+    command: ["python", "-m", "metrobike_intelligence.ml.baselines"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://metrobike:${POSTGRES_PASSWORD}@postgres:5432/metrobike
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres-data:
   collector-data:

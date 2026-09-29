@@ -147,6 +147,22 @@ flags. Irregular collection remains explicit through label timing errors, gap du
 rolling sample counts. The stored feature table is a reproducible training boundary, while
 genuine coverage metrics decide whether a horizon has enough evidence to train.
 
+## Baseline evaluation and serving
+
+Baseline evaluation consumes one immutable feature dataset and sorts each horizon's usable
+origins chronologically into 60/20/20 train, validation and test partitions. Persistence and
+recent 60-minute rolling averages are fit-free. The historical same-hour lookup is built only
+from training-partition current observations and is frozen for validation and test. A fixed
+minimum sample policy prevents sparse prediction subsets from producing reported MAE/RMSE;
+insufficient horizons retain counts, windows and reasons with NULL scores.
+
+Evaluation metadata and bike/dock metrics live in normalized PostgreSQL tables. The
+persistence publisher registers a built-in model version and writes all five requested
+horizons to the existing forecasts table from each station's latest available observation.
+The `app_station_persistence_forecasts` view selects the newest publication and carries its
+source observation timestamp, age and operating flags. It exposes a usable fallback without
+concealing stale inputs or implying that a learned model exists.
+
 ## Repository layout
 
 ```

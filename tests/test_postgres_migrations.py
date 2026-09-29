@@ -26,6 +26,8 @@ def test_initial_migration_defines_required_domains() -> None:
         "forecasts",
         "feature_dataset_runs",
         "station_forecast_features",
+        "baseline_evaluation_runs",
+        "baseline_evaluation_results",
     ):
         assert f"CREATE TABLE {table}" in migrations
 
@@ -53,5 +55,14 @@ def test_migrations_connect_and_are_idempotent() -> None:
             "forecasts",
             "feature_dataset_runs",
             "station_forecast_features",
+            "baseline_evaluation_runs",
+            "baseline_evaluation_results",
             "schema_migrations",
         } <= tables
+        views = {
+            row[0]
+            for row in connection.execute(
+                "SELECT viewname FROM pg_views WHERE schemaname = 'public'"
+            ).fetchall()
+        }
+        assert "app_station_persistence_forecasts" in views

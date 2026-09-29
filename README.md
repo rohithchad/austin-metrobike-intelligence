@@ -5,9 +5,9 @@ operational data, availability forecasts, an API, and an interactive dashboard.
 
 ## Current scope
 
-The data foundation through leakage-controlled forecasting features is complete. Model
-training, product endpoints beyond a minimal API health check, and the dashboard remain
-later milestones.
+The data foundation through leakage-controlled baseline evaluation is complete. Learned
+model training, product endpoints beyond a minimal API health check, and the dashboard
+remain later milestones.
 
 Milestone 2 adds a reusable client for Austin's live GBFS 3.0 discovery, station
 information, and station status feeds. It normalizes the published multilingual station
@@ -409,6 +409,66 @@ were nonzero for zero rows because the genuine historical backfill was ingested 
 forecast origins. This coverage is insufficient for honest multi-horizon training; keep the
 collector running and rebuild at a later explicit cutoff. Synthetic fixtures are used only
 inside disposable test schemas.
+
+## Forecasting baselines and evaluation (Milestone 13)
+
+Migration 006 records deterministic evaluation runs and per-horizon results in
+`baseline_evaluation_runs` and `baseline_evaluation_results`. Run all three baselines against
+the latest successful feature dataset and publish the persistence baseline for application
+consumption with:
+
+```sh
+docker compose --profile database run --rm migrate
+docker compose --profile features build baseline-evaluate
+docker compose --profile features run --rm baseline-evaluate \
+  python -m metrobike_intelligence.ml.baselines \
+  --dataset-id 8738eb36-64fc-568a-9831-29bfb46a1d1a
+```
+
+The baselines are deliberately simple and point-in-time safe:
+
+- persistence predicts the origin's current bike and dock counts;
+- recent rolling average uses the origin's leakage-controlled 60-minute averages and
+  requires at least two observations in that window;
+- historical same-hour averages station inventory for the forecast target's Austin-local
+  hour using the chronological training partition only, with at least two matching rows.
+
+Rows are sorted by forecast origin and split without shuffling: 60% train, 20% validation,
+and 20% test. No target value is used to construct a predictor. Persistence and rolling
+average require no fitting; the same-hour lookup is fitted from training origins only and
+is frozen for validation and test. MAE and RMSE are computed separately for bikes and docks.
+A baseline/horizon is scored only when train, validation, test and supported-prediction
+counts each reach 10; otherwise all scores remain NULL with an explicit insufficiency reason.
+
+Genuine evaluation `a5846e4a-8363-52c8-801e-e10721b16398` produced:
+
+| Horizon | Genuine labels and split | Persistence | Recent rolling average | Historical same-hour |
+| --- | --- | --- | --- | --- |
+| 30 min | 99; 59 / 19 / 21 | validation and test bike/dock MAE 0.0000, RMSE 0.0000 | insufficient: 0 / 0 / 14 supported predictions | insufficient: 0 / 0 / 0 supported predictions |
+| 60 min | 0; 0 / 0 / 0 | insufficient | insufficient | insufficient |
+| 90 min | 0; 0 / 0 / 0 | insufficient | insufficient | insufficient |
+| 120 min | 0; 0 / 0 / 0 | insufficient | insufficient | insufficient |
+| 180 min | 0; 0 / 0 / 0 | insufficient | insufficient | insufficient |
+
+The 30-minute train origins span only 08:33:56–08:35:31Z, validation
+08:35:32–08:35:54Z, and test 08:35:55–08:36:29Z on 2026-09-29. Validation labels span
+08:59:41–09:01:17Z and test labels 08:59:26–09:01:32Z. The zero persistence errors mean
+those 40 holdout station inventories did not change at their matched outcomes; they are not
+evidence of general accuracy across hours, days, stations or longer horizons.
+
+The evaluator also registered the fit-free persistence model and wrote **430 forecasts**
+(86 stations × 5 horizons). `app_station_persistence_forecasts` exposes the latest set with
+source observation time, source age, and operating flags:
+
+```sql
+SELECT * FROM app_station_persistence_forecasts
+ORDER BY station_id, horizon_minutes;
+```
+
+At genuine publication time 2026-09-29T10:20:00.233763Z, source ages ranged from 3,780 to
+101,774 seconds. Consumers must display or enforce this freshness; persistence availability
+does not make a stale source current. Continue genuine collection before interpreting these
+baselines as model-selection evidence.
 
 ## Session convention
 

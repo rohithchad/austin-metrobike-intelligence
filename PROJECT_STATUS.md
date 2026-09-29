@@ -391,3 +391,49 @@ validation, and `git diff --check` passed.
 **Next step:** Stop here and await the user's Milestone 13 scope. Keep genuine collection
 running long enough to obtain adequate trainable coverage at every requested horizon before
 model fitting; do not infer or synthesize missing production labels.
+
+## Milestone 13 — Baseline forecasting and evaluation
+
+**Status:** Complete; implementation and genuine evaluation passed. Coverage remains
+insufficient for learned-model training or longer-horizon evaluation.
+
+**Delivered:** Migration 006 adds durable evaluation runs/results, forecast horizon/source
+lineage, and the app-facing `app_station_persistence_forecasts` view. The evaluator implements
+current-inventory persistence, a minimum-two-observation 60-minute rolling average, and a
+training-only station/target-hour historical mean. It performs unshuffled chronological
+60/20/20 splits and persists bike/dock MAE and RMSE, counts, origin/label windows, prediction
+support, and explicit insufficiency reasons separately for all five horizons. An optional
+Compose feature service runs evaluation and publishes fit-free persistence forecasts.
+
+**Leakage controls:** Persistence and rolling predictions use only the point-in-time-safe
+origin row. Historical same-hour aggregates use current observations from the training
+partition only and are frozen for validation/test. Targets never become predictors. Results
+require at least 10 labeled and supported predictions in every split; insufficient scores
+remain NULL rather than being extrapolated from partial data.
+
+**Genuine evaluation:** Run `a5846e4a-8363-52c8-801e-e10721b16398` evaluated feature
+dataset `8738eb36-64fc-568a-9831-29bfb46a1d1a`. The 30-minute horizon had 99 labels split
+59 train / 19 validation / 21 test. Persistence covered all rows; validation and test bike
+and dock MAE/RMSE were all **0.0000**. Origins spanned only 08:33:56–08:36:29Z on
+2026-09-29, with holdout labels from 08:59:26–09:01:32Z, so this means the sampled inventories
+were unchanged and is not general performance evidence. Rolling support was 0/0/14 and
+same-hour support 0/0/0, so both are explicitly insufficient. Horizons 60/90/120/180 had
+zero genuine labels and every baseline is marked insufficient with NULL metrics.
+
+**App fallback:** The genuine publication at 2026-09-29T10:20:00.233763Z stored **430
+persistence forecasts** for 86 stations × 5 horizons. The serving view returned all 430 and
+exposed source ages from 3,780 to 101,774 seconds plus operating flags; consumers can see
+that these inputs are stale rather than mistaking forecast publication for fresh collection.
+
+**Tests:** Full suite with PostgreSQL integration: **37 passed**. Baseline coverage validates
+chronological ordering, separate bike/dock metrics, every baseline/horizon on synthetic
+history, insufficiency gating, durable results, repeated multi-horizon publications and the
+app-serving view. Ruff, feature-profile Compose validation, and `git diff --check` passed.
+
+**Commit reference:** This status is included in
+`feat: evaluate availability forecasting baselines`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: evaluate availability forecasting baselines$'`.
+
+**Next step:** Stop here and await the user's Milestone 14 scope. Continue genuine collection
+until all horizons have temporally broad train/validation/test support before training or
+comparing a learned model.
