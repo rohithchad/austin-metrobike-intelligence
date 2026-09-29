@@ -122,3 +122,18 @@ Database errors fail the query and require restart; no failed batch is acknowled
 Spark documents `foreachBatch` as at-least-once by default. We test the commit/checkpoint
 failure window and claim idempotent logical persistence, not end-to-end exactly-once:
 https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html#using-foreach-and-foreachbatch
+
+## ADR-014: Keyset trip ingestion with conservative station matching
+
+Use the official Socrata SODA resource API for incremental historical trips, ordered by
+numeric `trip_id`, with PostgreSQL page/high-water transactions and unique-ID upserts.
+Retain the raw row and dataset update time. Support explicit range replay because the source
+has no row-level modification timestamp and may change historical rows.
+
+Interpret Socrata floating checkout times in `America/Chicago` and store UTC while retaining
+the source representation. Keep historical kiosk ID/name fields even when a current station
+is linked. Match only an identical current ID or a unique case/whitespace-normalized name;
+do not use fuzzy matching where renames, reuse and documented source inconsistencies can
+produce false joins. Unmatched links are valid, visible outcomes. Store trips in PostgreSQL,
+not the availability Parquet archive: completed journeys are not inventory snapshots and
+cannot supply bike/dock labels.

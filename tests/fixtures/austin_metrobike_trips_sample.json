@@ -1,0 +1,25 @@
+[
+  {
+    "trip_id": "29710677",
+    "membership_type": "Local365",
+    "bicycle_id": "19847",
+    "bike_type": "electric",
+    "checkout_datetime": "2023-05-24T18:32:11.000",
+    "checkout_date": "2023-05-24T00:00:00.000",
+    "checkout_time": "18:32:11",
+    "checkout_kiosk_id": "2552",
+    "checkout_kiosk": "3rd/West",
+    "return_kiosk_id": "2552",
+    "return_kiosk": "4th/Guadalupe @ Republic Square",
+    "trip_duration_minutes": "3",
+    "month": "5",
+    "year": "2023"
+  },
+  {
+    "trip_id": "29745510",
+    "checkout_datetime": "not-a-date",
+    "trip_duration_minutes": "-1",
+    "month": "5",
+    "year": "2023"
+  }
+]

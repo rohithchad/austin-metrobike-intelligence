@@ -251,9 +251,55 @@ atomic or exactly-once end-to-end delivery. Parquet and PostgreSQL can temporari
 Preserve volumes, Parquet metadata and all checkpoints; watermark exclusions and disk loss
 remain documented limitations. See README for bounded/continuous operation and recovery.
 
-**Commit reference:** This status is included in `feat: persist validated streaming observations`;
-resolve its hash with `git log -1 --format=%H --grep='^feat: persist validated streaming observations$'`.
-A literal self-hash cannot be embedded without changing that hash.
+**Commit:** `adbafc7e2e62d8a7ae26c954f7e2c9e4d834436f`
+(`feat: persist validated streaming observations`)
 
 **Next step:** Stop here; await the user's Milestone 10 scope. Do not reset existing history
 or checkpoints. No duplicate collector or continuous Spark process is intentionally left running.
+
+## Milestone 10 — Historical trip integration
+
+**Status:** Complete; implementation and local verification passed.
+
+**Source inspection:** The official City of Austin Socrata dataset `tyfh-5r8s` exposes
+14 fields through SODA JSON/CSV plus a bulk CSV export. On 2026-09-29 it reported
+**2,916,660 rows and 2,916,660 distinct trip IDs**, spanning 2013-12-12 through 2026-08-31,
+with dataset rows updated at 2026-09-04T16:31:18Z. The published update frequency is
+“Other,” timestamps are floating/local, and there is no per-row modification timestamp.
+
+**Delivered:** Retrying official API client; numeric trip-ID keyset pagination; durable
+high-water state; page/state transactions; idempotent source-trip upserts; America/Chicago
+to UTC timestamps; normalized trip/pass/bicycle/type/duration and source kiosk fields;
+full raw JSON and dataset provenance; pipeline audits; durable validation rejections; and
+an optional Compose service. Explicit range replay addresses older-row reconciliation.
+No trip field is interpreted as historical inventory.
+
+**Station investigation:** Historical and current identifiers are different namespaces in
+the samples: current GBFS IDs begin at `1`, oldest trips use values such as `2497`, and the
+latest 500 trips use IDs such as `10010`, with **0 exact current-ID overlaps**. Matching is
+therefore conservative: exact IDs or a unique case/whitespace-normalized name only.
+Kiosk `2552` has two common checkout names and dozens of return names in the official data,
+so raw role-specific ID/name pairs are preserved and uncertain mappings remain unmatched.
+
+**Genuine verification:** A first ordered ingestion stored **500 distinct genuine trips**
+(2013-12-12 through 2013-12-25), 0 rejected. Of 1,000 station endpoints, 211 matched a
+unique current name and 789 remained unmatched; 0 matched by ID. Replaying the identical
+range left exactly 500 trip rows. A subsequent default incremental run stored the next
+**100** trips and advanced the durable cursor from 1,977,167 to 1,978,608.
+An ordinary PostgreSQL restart retained **600 trips with 600 distinct source IDs**, the
+cursor and provenance without deleting the volume. Across their 1,200 endpoints, 241
+matched a unique current name and 959 remain explicitly unmatched; none matched by ID.
+
+**Tests:** Full host suite with PostgreSQL integration: **27 passed**. Tests cover the
+actual source schema fixture, local-to-UTC timestamps, duration/calendar validation,
+keyset request construction, durable rejection, incremental resume, ID/name matching,
+ambiguous/fuzzy non-matches, and replay idempotence. Ruff, historical-profile Compose
+validation, and `git diff --check` passed.
+
+**Commit reference:** This status is included in
+`feat: integrate historical MetroBike trip records`; resolve its hash with
+`git log -1 --format=%H --grep='^feat: integrate historical MetroBike trip records$'`.
+A literal self-hash cannot be embedded without changing that hash.
+
+**Next step:** Stop here and await the user's Milestone 11 scope. Continue historical
+backfill from the stored cursor; do not treat trip activity as station inventory history.

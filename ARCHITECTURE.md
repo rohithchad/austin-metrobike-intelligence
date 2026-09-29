@@ -95,6 +95,24 @@ Migration 002 preserves all existing rows and permits genuinely unavailable stat
 metadata/raw snapshot references to be NULL for v1 Kafka observations. It never invents
 metadata. The original collector remains the source of full raw GBFS documents.
 
+## Historical trip ingestion
+
+The City of Austin Socrata resource `tyfh-5r8s` is a separate historical fact source.
+`storage.trips` reads numeric trip IDs with keyset pagination and commits each page plus its
+high-water mark transactionally to PostgreSQL. Unique source trip IDs make range replay
+idempotent. Full source JSON, dataset identity/update time, original kiosk IDs/names and
+pipeline audit records preserve provenance; invalid rows have a durable rejection table.
+
+Source checkout timestamps are timezone-free Austin civil times and are converted through
+`America/Chicago` to UTC. Historical kiosk IDs do not share the current GBFS ID namespace.
+The matcher accepts exact IDs or unique normalized exact names only and records its method;
+all other references remain unmatched rather than generating stations or speculative aliases.
+Dataset-level update metadata cannot reveal arbitrary older-row changes, so scheduled range
+or full reconciliation complements the forward trip-ID cursor.
+
+Historical trips contain starts, ends, durations, bikes and pass categories. They do not
+contain station inventory at trip time and never become availability training labels.
+
 ## Repository layout
 
 ```

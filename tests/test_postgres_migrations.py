@@ -12,18 +12,20 @@ def test_missing_migrations_fail_loudly(monkeypatch, tmp_path):
 
 
 def test_initial_migration_defines_required_domains() -> None:
-    migration = next(migration_files()).read_text()
+    migrations = "\n".join(path.read_text() for path in migration_files())
     for table in (
         "stations",
         "availability_snapshots",
         "station_availability",
         "historical_trips",
+        "historical_trip_ingestion_state",
+        "historical_trip_rejections",
         "pipeline_runs",
         "quality_metrics",
         "model_versions",
         "forecasts",
     ):
-        assert f"CREATE TABLE {table}" in migration
+        assert f"CREATE TABLE {table}" in migrations
 
 
 @pytest.mark.integration
@@ -40,4 +42,12 @@ def test_migrations_connect_and_are_idempotent() -> None:
                 "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
             ).fetchall()
         }
-    assert {"stations", "station_availability", "forecasts", "schema_migrations"} <= tables
+        assert {
+            "stations",
+            "station_availability",
+            "historical_trips",
+            "historical_trip_ingestion_state",
+            "historical_trip_rejections",
+            "forecasts",
+            "schema_migrations",
+        } <= tables

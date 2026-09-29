@@ -247,6 +247,71 @@ This injects failure after a real DB commit, resumes the same Spark checkpoint t
 and asserts one logical row. Host integration tests also cover transaction rollback,
 alternate IDs for the same observation, repeated delivery and metadata preservation.
 
+## Historical MetroBike trips (Milestone 10)
+
+The official source is the City of Austin's
+[Austin MetroBike Trips dataset](https://data.austintexas.gov/Transportation-and-Mobility/Austin-MetroBike-Trips/tyfh-5r8s/about_data),
+Socrata dataset `tyfh-5r8s`. Its SODA resource API supports JSON at
+`https://data.austintexas.gov/resource/tyfh-5r8s.json` and CSV by replacing `.json`
+with `.csv`. A bulk CSV export is available at
+`https://data.austintexas.gov/api/views/tyfh-5r8s/rows.csv?accessType=DOWNLOAD`.
+The importer uses JSON keyset pagination by numeric `trip_id`; it does not download or
+commit the multi-million-row export. An optional `SOCRATA_APP_TOKEN` in `.env` raises
+API limits but is never committed.
+
+Apply migrations, build the importer, and perform a bounded catch-up:
+
+```sh
+docker compose --profile database run --rm migrate
+docker compose --profile historical build trip-ingest
+docker compose --profile historical run --rm trip-ingest \
+  python -m metrobike_intelligence.storage.trips --batch-size 1000 --max-records 10000
+```
+
+Omit `--max-records` to continue until the current source end. Later invocations resume
+strictly after the durable `last_trip_id` in `historical_trip_ingestion_state`. Each page
+and its high-water mark commit in one PostgreSQL transaction. `source_trip_id` is unique,
+so replay is an upsert:
+
+```sh
+docker compose --profile historical run --rm trip-ingest \
+  python -m metrobike_intelligence.storage.trips --start-after 0 --max-records 500
+```
+
+That reconciliation command re-reads a known range without lowering the durable cursor.
+The source publishes only a dataset-level update time (its stated update frequency is
+“Other”), not a per-row modification time. Numeric keyset ingestion detects new higher IDs,
+but cannot prove that older rows were never edited or backfilled. Periodic full/range replay
+is therefore required for reconciliation. Upserts make that replay safe.
+
+Socrata exposes `checkout_datetime` as a timezone-free floating timestamp. The importer
+interprets it as `America/Chicago` civil time and stores UTC; raw source JSON is retained
+because the source cannot disambiguate the repeated daylight-saving hour (the normalizer
+uses the first occurrence, Python `fold=0`). It derives
+`ended_at` only from the published trip duration. Validation requires a positive numeric
+trip ID, parseable checkout time, nonnegative duration resolving to whole seconds, and
+consistent published month/year. Invalid rows enter `historical_trip_rejections` with
+codes and full source payload. Pipeline runs retain source dataset ID, source update time,
+source row count, cursor and match counts.
+
+Historical kiosk IDs and names are preserved independently from current GBFS station IDs.
+Linking is conservative: exact ID first, then a unique whitespace/case-normalized exact
+name; ambiguous or fuzzy names remain NULL and report `unmatched`. This is necessary because
+the current GBFS uses IDs such as `1`, while old trips use IDs such as `2497` and recent
+trips use IDs such as `10010`. The live dataset also associates kiosk `2552` with both
+`3rd/West` and `3rd & West`, plus many inconsistent return names. These are retained as
+provenance, not silently collapsed into aliases. Query unmatched records with:
+
+```sql
+SELECT checkout_kiosk_id, checkout_kiosk_name, count(*)
+FROM historical_trips
+WHERE start_station_match = 'unmatched'
+GROUP BY 1, 2 ORDER BY 3 DESC;
+```
+
+Trips represent completed journeys. They are stored separately from GBFS availability
+snapshots and are never converted into bike or dock inventory labels.
+
 ## Session convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

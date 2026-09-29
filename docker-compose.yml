@@ -126,6 +126,17 @@ services:
       postgres:
         condition: service_healthy
 
+  trip-ingest:
+    build: .
+    profiles: ["historical"]
+    command: ["python", "-m", "metrobike_intelligence.storage.trips"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://metrobike:${POSTGRES_PASSWORD}@postgres:5432/metrobike
+      SOCRATA_APP_TOKEN: ${SOCRATA_APP_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres-data:
   collector-data:
