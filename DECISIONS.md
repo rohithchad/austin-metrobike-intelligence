@@ -137,3 +137,18 @@ do not use fuzzy matching where renames, reuse and documented source inconsisten
 produce false joins. Unmatched links are valid, visible outcomes. Store trips in PostgreSQL,
 not the availability Parquet archive: completed journeys are not inventory snapshots and
 cannot supply bike/dock labels.
+
+## ADR-015: SQL views expose evidence and coverage, not imputed inventory
+
+Build the first analytics layer as versioned PostgreSQL views over normalized facts. Label
+inventory observations and trip-derived activity explicitly. Define empty/full from observed
+available bike/dock counts, keep operational flags separate, and calculate Austin-local
+hour patterns with visible denominators. Treat the 30-second GBFS TTL as a freshness input,
+not proof of continuous observation.
+
+Do not forward-fill inventory. The collector stores station change events and deduplicates
+unchanged source timestamps, so a long interval is ambiguous between unchanged state and
+missing collection. Publish that ambiguity as `unobserved_or_unchanged`. Rank constrained
+hour buckets by observed samples only and require consumers to consider sample size.
+Trip utilization counts use conservative station matches and never create inventory labels.
+Add supporting indexes while allowing PostgreSQL to prefer scans for small local datasets.

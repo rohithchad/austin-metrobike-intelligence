@@ -312,6 +312,58 @@ GROUP BY 1, 2 ORDER BY 3 DESC;
 Trips represent completed journeys. They are stored separately from GBFS availability
 snapshots and are never converted into bike or dock inventory labels.
 
+## Analytics-ready station views (Milestone 11)
+
+Migration 004 installs indexed PostgreSQL views. Apply it with the normal migration command,
+then query these models directly:
+
+```sql
+SELECT * FROM analytics_current_station_availability ORDER BY station_id;
+SELECT * FROM analytics_station_constraint_patterns
+ORDER BY constrained_observation_count DESC, station_id LIMIT 20;
+SELECT * FROM analytics_station_utilization_indicators ORDER BY station_id;
+```
+
+The views and their semantics are:
+
+- `analytics_current_station_availability`: one latest observed row per station with physical
+  inventory state, separate operational state, ingestion lag and source freshness.
+- `analytics_station_inventory_history`: all observed GBFS inventory changes, previous bike
+  delta, next observation, coverage classification and raw-snapshot linkage.
+- `analytics_station_hourly_patterns`: Austin-local weekday/hour summaries of stored inventory
+  observations, including sample size, observed days, empty/full rates and uncertain gaps.
+- `analytics_station_constraint_patterns`: per-station ranking of weekday/hour buckets where
+  at least one empty or full observation occurred.
+- `analytics_station_status_changes`: adjacent observed changes to installed/renting/returning
+  flags; it makes no claim about changes inside gaps.
+- `analytics_trip_kiosk_hourly_trends`: checkout/return activity for original source kiosk
+  identities, including unmatched historical kiosks.
+- `analytics_station_utilization_indicators`: trip activity only for conservatively matched
+  current stations, labeled `derived_trip_activity`.
+
+Inventory models always label rows `observed_inventory`; trip models label them
+`derived_trip_activity`. Current genuine coverage does not overlap in time: trips are from
+December 2013 and inventory observations are from September 2026, so the views do not join
+the two into contemporaneous labels or imply causality.
+
+An inventory row is `empty` when observed `bikes_available = 0` and `full` when observed
+`docks_available = 0`. The usable fill ratio excludes disabled bikes/docks and does not
+substitute station capacity. Hourly rates divide by stored observation count, not elapsed
+time. The collector deduplicates unchanged station timestamps, so intervals longer than
+90 seconds are labeled `unobserved_or_unchanged`: they are never forward-filled and must
+not be interpreted as outages. Constraint ranks can be unstable with small samples; always
+inspect `observation_count` and `observed_local_days`.
+
+Freshness uses the feed-level `source_status_updated_at`. `fresh` means at most 90 seconds
+(three times the verified 30-second GBFS TTL), `delayed` means at most 10 minutes, and older
+rows are `stale`. Austin-local patterns use `America/Chicago`, including daylight-saving
+rules. Operational states are separate from physical empty/full states.
+
+Migration 004 adds a covering station/time inventory index and a partial end-station trip
+index. PostgreSQL may still prefer sequential scans for today's small tables; the indexes
+support growth without forcing a worse plan. Use `EXPLAIN (ANALYZE, BUFFERS)` when measuring
+queries, and treat reported local timings as measurements rather than performance guarantees.
+
 ## Session convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

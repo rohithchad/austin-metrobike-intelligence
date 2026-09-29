@@ -113,6 +113,22 @@ or full reconciliation complements the forward trip-ID cursor.
 Historical trips contain starts, ends, durations, bikes and pass categories. They do not
 contain station inventory at trip time and never become availability training labels.
 
+## Analytics serving layer
+
+Versioned SQL views form the analytics contract over normalized PostgreSQL facts. Inventory
+views carry `measure_type = 'observed_inventory'`; trip views carry
+`measure_type = 'derived_trip_activity'`. The current-state model exposes freshness and
+operational status independently from physical empty/full state. History retains event
+boundaries and explicitly labels long intervals `unobserved_or_unchanged` instead of
+forward-filling them. Hourly and constraint views use Austin civil time and publish their
+sample denominators so sparse evidence remains visible.
+
+Trip kiosk trends retain every original kiosk identity. Station utilization indicators use
+only conservative historical-to-current station links. They remain separate from inventory
+models because the current genuine trip and inventory time ranges do not overlap. Covering
+and partial indexes support latest-state, station-time, and matched end-station access paths;
+the PostgreSQL planner remains free to scan small local tables.
+
 ## Repository layout
 
 ```

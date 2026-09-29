@@ -296,10 +296,54 @@ keyset request construction, durable rejection, incremental resume, ID/name matc
 ambiguous/fuzzy non-matches, and replay idempotence. Ruff, historical-profile Compose
 validation, and `git diff --check` passed.
 
-**Commit reference:** This status is included in
-`feat: integrate historical MetroBike trip records`; resolve its hash with
-`git log -1 --format=%H --grep='^feat: integrate historical MetroBike trip records$'`.
-A literal self-hash cannot be embedded without changing that hash.
+**Commit:** `4d60050c829eb442f5aa00919eaf0bff3cdf5310`
+(`feat: integrate historical MetroBike trip records`)
 
 **Next step:** Stop here and await the user's Milestone 11 scope. Continue historical
 backfill from the stored cursor; do not treat trip activity as station inventory history.
+
+## Milestone 11 — Analytics-ready station data
+
+**Status:** Complete; implementation and local verification passed.
+
+**Delivered:** Migration 004 adds a covering station/time inventory index, a partial
+end-station trip index, and seven tested SQL views for latest availability/freshness,
+observed inventory history and change deltas, Austin-local hourly patterns, ranked empty/full
+observations, operational-status changes, source-kiosk trip trends, and conservatively
+matched station utilization indicators. Every model labels its evidence as either
+`observed_inventory` or `derived_trip_activity`.
+
+**Coverage semantics:** Empty means an observed zero available bikes; full means an observed
+zero available docks. Operational status is independent. Ratios use stored observations,
+not elapsed duration. Because unchanged source timestamps are deduplicated, gaps over
+90 seconds are labeled `unobserved_or_unchanged` and never filled. Freshness is based on
+the verified 30-second source TTL (fresh through 90 seconds, delayed through 10 minutes).
+Trip activity remains separate because genuine trips and inventory do not overlap in time.
+
+**Genuine query results:** On **270 inventory observations across 86 stations** and
+**600 trips**, the models returned: 86 current rows, 270 history rows, 171 station/hour
+rows, 83 constrained-hour rows, 0 observed status-change rows, 416 source-kiosk/hour trip
+rows, and 3 matched-station utilization rows. Inventory contained 139 available, 128 empty,
+and 3 full observations. There were 184 ambiguous `unobserved_or_unchanged` intervals and
+86 latest observations. All 86 latest values were correctly reported stale when measured,
+with source ages from 1,796 to 4,237 seconds. Trip trends retained 600 checkouts and 600
+returns; matched utilization covered 117 checkouts and 124 returns.
+
+**Measured timings:** Warm local PostgreSQL 16 `EXPLAIN (ANALYZE, BUFFERS)` execution times
+were 4.113 ms for current availability, 6.163 ms for hourly patterns, 4.732 ms for the top-20
+constraint query, 13.065 ms for 100 kiosk/hour trip rows, and 2.311 ms for station utilization.
+These small-data local measurements are not production guarantees; sequential scans were
+reasonable at current table sizes.
+
+**Tests:** Full suite with PostgreSQL integration: **30 passed**. New coverage validates
+latest selection, freshness, empty/full states, gap visibility, status changes, constraints,
+trip-derived labels, and absence of invented inventory. Ruff, all-profile Compose validation,
+and `git diff --check` passed.
+
+**Commit reference:** This status is included in `feat: implement availability analytics models`;
+resolve its hash with
+`git log -1 --format=%H --grep='^feat: implement availability analytics models$'`.
+A literal self-hash cannot be embedded without changing that hash.
+
+**Next step:** Stop here and await the user's Milestone 12 scope. Preserve source facts and
+view semantics; do not infer continuous availability across collection gaps.
