@@ -29,8 +29,13 @@ snapshot, then stores normalized station metadata and availability observations 
 An observation includes station ID, source reported/status timestamps, ingestion timestamp,
 bike and dock counts, disabled counts, and installed/renting/returning flags. Raw status
 feed timestamps and station reported timestamps are unique keys, so rerunning a collector
-after a restart does not duplicate source observations. SQLite WAL mode and the Compose
-`collector-data` volume preserve history across process and container restarts.
+after a restart does not duplicate source observations. SQLite WAL mode and the
+Docker-managed Compose `collector-data` volume preserve history across process and
+container restarts. The collector is an optional profile with `restart: unless-stopped`
+and an in-container health check that verifies database integrity and recent ingestion.
+Only one collector may own the database. In particular, the live WAL database is not
+bind-mounted across Docker Desktop's macOS VM boundary; offline backups or exports are used
+for host inspection.
 
 ## PostgreSQL serving schema
 

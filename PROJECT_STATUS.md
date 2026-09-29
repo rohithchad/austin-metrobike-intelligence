@@ -437,3 +437,69 @@ app-serving view. Ruff, feature-profile Compose validation, and `git diff --chec
 **Next step:** Stop here and await the user's Milestone 14 scope. Continue genuine collection
 until all horizons have temporally broad train/validation/test support before training or
 comparing a learned model.
+
+## Collector health audit — 2026-09-29
+
+**Status:** Healthy after recovery. Milestone 14 has not started.
+
+**Finding:** The collector is the optional Compose-profile service `collector`; it is not
+started by plain `docker compose up`, and no host-side Python collector was running. At the
+start of the audit only PostgreSQL, Kafka, and the completed `kafka-init` container existed.
+The ignored host SQLite store had stopped at **5 collection cycles, 355 normalized
+observations across 86 stations**, with latest source time `2026-09-29T09:17:00.260000Z`
+and ingestion time `2026-09-29T09:17:10.791790Z`.
+
+**Recovery:** Starting the collector against a temporary macOS bind mount exposed SQLite
+B-tree corruption, so the process was stopped immediately. The original database, WAL/SHM
+files, and recovery products remain preserved under ignored
+`data/recovery-20260929T1934Z/`; nothing was deleted or fabricated. SQLite recovery plus
+retained genuine Kafka payloads produced an integrity-clean, foreign-key-clean operational
+database. Before collection resumed it contained **10 recoverable raw cycles, 456 normalized
+observations, 357 delivered genuine outbox events, and no pending events**. Seven orphaned
+observation rows and three orphaned metric rows were retained in dedicated recovery archive
+tables rather than presented as operational data. One damaged raw source document could not
+be recovered; its genuine normalized event payloads remain retained in Kafka/outbox.
+
+The clean database now resides in the Docker-managed `collector-data` volume. Exactly one
+collector runs with `restart: unless-stopped`, a read-only SQLite integrity/freshness health
+check, and no dependency on Kafka, Spark, or PostgreSQL. Kafka delivery remains an optional
+outbox drain after the local durable write. Active WAL files must not be bind-mounted across
+Docker Desktop's macOS boundary.
+
+**Genuine verification:** Consecutive live source cycles at `2026-09-29T19:54:12Z` and
+`2026-09-29T19:54:42Z` increased normalized observations from **456 to 542 to 559**.
+An ordinary collector restart preserved the volume and the first resumed cycle at
+`2026-09-29T19:55:07Z` increased the count to **576**. All feed requests returned HTTP 200,
+the outbox drained to zero, and the source-published 30-second cadence was respected.
+After rebuilding with the health check, a before/after interval increased the count from
+**810 to 855**. A second ordinary restart returned healthy and persisted another genuine
+cycle. At the audit checkpoint the store had **27 collection cycles, 867 normalized
+observations across 86 stations**, latest observation source time
+`2026-09-29T20:02:01.755000Z`, latest ingestion time
+`2026-09-29T20:02:25.414423Z`, SQLite integrity `ok`, and zero pending Kafka events.
+
+**Launch and monitor:** Plain base-profile startup still intentionally omits the collector.
+Use exactly these commands and do not run a host collector concurrently:
+
+```sh
+docker compose --profile collector up -d --build collector
+docker compose --profile collector ps collector
+docker compose exec -T collector python -m metrobike_intelligence.collector.status \
+  --database /var/lib/metrobike/observations.sqlite3 --max-age-seconds 180
+docker compose logs --tail=50 --no-color collector
+```
+
+Do not use `docker compose down -v`. An explicit `docker compose stop collector` disables
+automatic restart until the `up` command is run again.
+
+**Tests:** Full suite with PostgreSQL integration: **38 passed**. The focused GBFS,
+validation, collector-storage, and Kafka-producer suite passed 13 tests. Ruff, all-profile
+Compose validation, `git diff --check`, live container health, named-volume mount, restart
+policy, ordinary restart, and multi-interval genuine persistence checks passed.
+
+**Commit reference:** This status is included in `fix: restore persistent collector
+operation`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^fix: restore persistent collector operation$'`.
+
+**Next step:** Stop here after the health audit commit and push. Begin Milestone 14 only on
+an explicit future request; keep this single collector and its named volume running.

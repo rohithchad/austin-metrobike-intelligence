@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 
 from metrobike_intelligence.collector.gbfs import AustinGBFSClient, StationSnapshot
+from metrobike_intelligence.collector.status import read_collector_status
 from metrobike_intelligence.collector.storage import SQLiteObservationStore
 from metrobike_intelligence.collector.validation import StationObservationValidator
 
@@ -50,3 +51,22 @@ def test_persists_raw_and_normalized_observations_once(tmp_path: Path) -> None:
         assert store.observation_count() == 1
         assert store.pending_kafka_event_count() == 1
         assert store.quality_counts()["rejected_duplicate_observation"] == 1
+
+    status = read_collector_status(
+        tmp_path / "observations.sqlite3",
+        now=datetime(2026, 9, 29, 8, 28, 30, tzinfo=UTC),
+    )
+    assert status.healthy
+    assert status.integrity == "ok"
+    assert status.source_snapshots == 1
+    assert status.observations == 1
+    assert status.stations == 1
+    assert status.pending_kafka_events == 1
+
+
+def test_compose_collector_is_persistent_restartable_and_health_checked() -> None:
+    compose = (Path(__file__).parents[1] / "docker-compose.yml").read_text()
+    assert 'profiles: ["collector"]' in compose
+    assert "collector-data:/var/lib/metrobike" in compose
+    assert "restart: unless-stopped" in compose
+    assert "metrobike_intelligence.collector.status" in compose

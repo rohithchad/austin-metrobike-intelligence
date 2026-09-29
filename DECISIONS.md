@@ -181,3 +181,18 @@ Persist counts, origin and label windows, scores and explicit insufficiency reas
 five horizons. Publish persistence forecasts for application fallback even when evaluation
 coverage is sparse, but expose source time, age and station operating flags. A zero error in
 a narrow change-event sample is descriptive, not evidence of broad predictive performance.
+
+## ADR-018: Keep the live collector SQLite database in a Docker-managed volume
+
+Run one long-lived collector through the optional Compose profile and keep its WAL-mode
+SQLite database in `collector-data`, with `restart: unless-stopped`. A health check performs
+a read-only integrity check and requires a recent successful source snapshot. This keeps
+collection independent of Kafka, Spark, and PostgreSQL while making ordinary Docker Desktop
+and container restarts self-healing.
+
+Do not bind-mount the active SQLite database between a Linux container and the macOS host.
+The collector health audit observed B-tree corruption during that configuration, so host
+inspection must use a consistent SQLite backup/export rather than concurrent access to the
+live files. Run neither a host collector nor a second container against the same database.
+Preserve recovery artifacts outside Git and never remove the named volume during routine
+service operations.

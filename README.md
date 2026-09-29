@@ -52,17 +52,31 @@ The collector persists its database outside Git. To collect one genuine source s
 python -m metrobike_intelligence.collector.service --database data/observations.sqlite3 --once
 ```
 
-To keep it collecting continuously (one instance only), use:
+The long-running collector is an optional Compose profile, so plain `docker compose up`
+does not start it. Start exactly one background instance with:
 
 ```sh
-docker compose --profile collector up -d collector
+docker compose --profile collector up -d --build collector
 ```
 
-It uses the source-published TTL between cycles and writes to the durable `collector-data`
-Docker volume. Inspect the live count with
-`sqlite3 data/observations.sqlite3 'SELECT COUNT(*) FROM station_observations;'` for a
-host-run collector, or `docker compose exec collector sqlite3 /var/lib/metrobike/observations.sqlite3 'SELECT COUNT(*) FROM station_observations;'`
-for the container. Stop the one collector with `docker compose --profile collector stop collector`.
+It uses the source-published TTL between cycles and writes to the Docker-managed
+`collector-data` volume. `restart: unless-stopped` brings it back after ordinary container
+or Docker Desktop restarts. An explicit `docker compose --profile collector stop collector`
+keeps it stopped until the start command is run again. Never use `down -v` when preserving
+history, and do not run the host command above at the same time as the container.
+
+Monitor durable counts, latest source/ingestion timestamps, SQLite integrity, freshness,
+and Kafka backlog with:
+
+```sh
+docker compose --profile collector ps collector
+docker compose exec -T collector python -m metrobike_intelligence.collector.status \
+  --database /var/lib/metrobike/observations.sqlite3 --max-age-seconds 180
+docker compose logs --tail=50 --no-color collector
+```
+
+Keep the live WAL-mode SQLite database in its named volume. Do not bind-mount it into macOS
+while the container writes to it; use an SQLite backup/export for host-side inspection.
 
 ## Data quality monitoring
 

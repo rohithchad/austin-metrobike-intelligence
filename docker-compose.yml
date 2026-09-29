@@ -78,6 +78,13 @@ services:
     volumes:
       - collector-data:/var/lib/metrobike
     restart: unless-stopped
+    healthcheck:
+      test:
+        ["CMD", "python", "-m", "metrobike_intelligence.collector.status", "--database", "/var/lib/metrobike/observations.sqlite3", "--max-age-seconds", "180"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   spark:
     build:
