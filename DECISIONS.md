@@ -56,3 +56,13 @@ introducing Kafka, Spark, or PostgreSQL processing.
 The store keeps lossless source documents and queryable normalized rows, deduplicates on
 source timestamps, and is mounted in a persistent Docker volume for the long-running
 collector.
+
+## ADR-008: PostgreSQL uses versioned SQL migrations
+
+**Decision:** PostgreSQL is initialized through ordered SQL files tracked in
+`migrations/`, with a `schema_migrations` ledger and an explicit SQLite importer.
+
+**Why:** the schema needs relational constraints and indexes for operational queries,
+historical analysis, pipeline auditability, model registration, and forecasts. Applying
+migrations is repeatable, and importing existing SQLite history is idempotent and leaves
+the original genuine collector database unchanged.

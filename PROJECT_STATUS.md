@@ -69,7 +69,35 @@ running.
 `docker compose config --quiet` (passed), and `git diff --check` (passed), using Python
 3.13. Live collection was verified with `--max-cycles 2`.
 
-**Commit:** pending
+**Commit:** `9fcc8f8b83d08c509b67e49cfb884e4cf1c6e4f8` (`feat: collect genuine station availability snapshots`)
 
 **Next step:** Milestone 4 may add the Kafka publication boundary. Preserve the collector's
 raw and normalized records as the historical source for later processing and forecasting.
+
+## Milestone 4 — PostgreSQL database architecture
+
+**Status:** Complete
+
+**Delivered:** Versioned PostgreSQL migrations with a migration ledger; persistent Compose
+database volume; required secret environment configuration; and a normalized schema for
+stations, raw availability snapshots, station availability, historical trips, pipeline
+runs, quality metrics, model versions, and forecasts. The schema has primary/foreign keys,
+uniqueness constraints, validation checks, timestamps, and query indexes. Containerized
+migration code uses the Compose DNS name `postgres`, never `localhost`.
+
+**Migration path:** The idempotent SQLite importer copied the existing genuine collector
+database without modifying it: **2 raw snapshots** and **100 station observations** now
+exist in PostgreSQL.
+
+**Verification:** PostgreSQL connectivity and migration integration tests passed. Row
+counts were **2:100** before and after an ordinary `docker compose restart postgres`,
+confirming the `postgres-data` volume retained data. No volume was deleted.
+
+**Tests:** `python -m pytest` with `POSTGRES_TEST_URL` (7 passed), `python -m ruff check .`
+(passed), `docker compose config --quiet` (passed), and `git diff --check` (passed), using
+Python 3.13.
+
+**Commit:** pending
+
+**Next step:** Milestone 5 may introduce the Kafka publication boundary and should treat
+PostgreSQL availability snapshots as a durable downstream serving store.

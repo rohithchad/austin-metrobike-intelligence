@@ -32,6 +32,15 @@ feed timestamps and station reported timestamps are unique keys, so rerunning a 
 after a restart does not duplicate source observations. SQLite WAL mode and the Compose
 `collector-data` volume preserve history across process and container restarts.
 
+## PostgreSQL serving schema
+
+PostgreSQL is the normalized relational store for stations, raw availability snapshots,
+station availability, historical trips, pipeline runs, quality metrics, model versions,
+and forecasts. Versioned SQL migrations create the schema and indexes. Containerized
+workers use the Compose DNS name `postgres`; host-only import tooling may use `localhost`
+through the published port. The SQLite import command is idempotent and reads the existing
+collector database without modifying it.
+
 ## Repository layout
 
 ```

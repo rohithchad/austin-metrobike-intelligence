@@ -64,6 +64,25 @@ Docker volume. Inspect the live count with
 host-run collector, or `docker compose exec collector sqlite3 /var/lib/metrobike/observations.sqlite3 'SELECT COUNT(*) FROM station_observations;'`
 for the container. Stop the one collector with `docker compose --profile collector stop collector`.
 
+## PostgreSQL schema
+
+Set a local `POSTGRES_PASSWORD` in ignored `.env`, then apply the versioned schema from a
+container using the Compose service name (never `localhost`):
+
+```sh
+docker compose --profile database run --rm migrate
+```
+
+The schema stores stations, raw availability snapshots, normalized availability, historical
+trips, pipeline runs, quality metrics, model versions, and forecasts. To safely copy the
+existing genuine SQLite collector history after the database is running, execute from the
+host with a host-reachable connection URL:
+
+```sh
+python -m metrobike_intelligence.storage.import_sqlite data/observations.sqlite3 \
+  --database-url 'postgresql://metrobike:YOUR_LOCAL_SECRET@localhost:5432/metrobike'
+```
+
 Docker images and compose settings are multi-platform and use modest, single-node local
 defaults suitable for an Intel Mac. Service volumes are intentionally ignored by Git.
 
