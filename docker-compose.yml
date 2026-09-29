@@ -164,9 +164,27 @@ services:
       postgres:
         condition: service_healthy
 
+  xgboost-train:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    profiles: ["features"]
+    command: ["python", "-m", "metrobike_intelligence.ml.xgboost_forecasting", "train"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://metrobike:${POSTGRES_PASSWORD}@postgres:5432/metrobike
+      MODEL_ARTIFACT_DIRECTORY: /artifacts
+    volumes:
+      - model-artifacts:/artifacts
+    mem_limit: 2g
+    cpus: 2.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres-data:
   collector-data:
   kafka-data:
   spark-state:
   spark-ivy:
+  model-artifacts:

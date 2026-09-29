@@ -168,6 +168,30 @@ The `app_station_persistence_forecasts` view selects the newest publication and 
 source observation timestamp, age and operating flags. It exposes a usable fallback without
 concealing stale inputs or implying that a learned model exists.
 
+## XGBoost training and inference
+
+The learned pipeline consumes only materialized `station_forecast_features`. It globally
+orders each horizon by forecast origin and uses the same unshuffled 60/20/20 boundary as the
+baselines. Fixed hyperparameters use training rows for fitting, validation rows for early
+stopping, and test rows only for final reporting. Production boosters are then refit on
+train plus validation with the selected tree count. Station identity is a training-only
+one-hot vocabulary; unseen stations retain the numeric feature vector with an all-zero
+station identity rather than leaking holdout membership into training.
+
+Production training is all-or-nothing across 30/60/90/120/180 minutes. Each split must have
+100 rows and 10 stations, and training origins must span 168 hours. Insufficient runs and
+same-dataset persistence comparisons are durable facts, but they do not create a
+`model_versions` row or artifact. Successful runs create ten native XGBoost boosters (bike
+and dock for every horizon), an immutable manifest, one registered model version, and
+per-horizon validation/test MAE and RMSE. Artifacts live outside Git in a named volume.
+
+Inference requires a recently built feature dataset and a registered artifact identity.
+Predictions are nonnegative and jointly bounded by current usable capacity (observed
+capacity minus current disabled bikes/docks). Residual-scale bounds use validation RMSE.
+Bike and dock shortage risk is the Gaussian residual-model estimate of inventory being at
+most one, with a continuity correction. It is bounded to [0,1] and explicitly uncalibrated;
+the serving view exposes its threshold, model version, source time, and source age.
+
 ## Repository layout
 
 ```

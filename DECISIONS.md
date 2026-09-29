@@ -196,3 +196,24 @@ inspection must use a consistent SQLite backup/export rather than concurrent acc
 live files. Run neither a host collector nor a second container against the same database.
 Preserve recovery artifacts outside Git and never remove the named volume during routine
 service operations.
+
+## ADR-019: Gate and version native multi-horizon XGBoost as one model bundle
+
+Train separate native XGBoost regressors for bikes and docks at each requested horizon,
+using a shared point-in-time feature schema and training-only station vocabulary. Keep the
+global chronological 60/20/20 split: training fits trees, validation controls early stopping,
+and test is touched only for final MAE/RMSE. Refit production boosters on train plus
+validation using the selected tree count, and version all ten boosters with one manifest and
+one `model_versions` row.
+
+Require every horizon to have at least 100 rows and 10 stations in every split plus a
+seven-day training-origin span. If any horizon fails, register the complete coverage and
+baseline comparison but create no model or artifact. This prevents a convenient 30-minute
+slice from being mislabeled as a five-horizon production model.
+
+Use the official CPU-only XGBoost wheel in the local Linux container, native `DMatrix`/train
+APIs, `hist` trees, a fixed seed, one XGBoost thread and a 2-CPU/2-GB service limit. Model
+artifacts remain in a named volume outside Git. Bound inference to current usable capacity.
+Estimate bike/dock shortage as P(inventory <= 1) under a Gaussian validation-residual model;
+publish it as an uncalibrated estimate with residual-scale ranges, not a guaranteed or
+empirically calibrated probability.

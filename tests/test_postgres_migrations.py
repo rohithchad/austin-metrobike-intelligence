@@ -28,6 +28,8 @@ def test_initial_migration_defines_required_domains() -> None:
         "station_forecast_features",
         "baseline_evaluation_runs",
         "baseline_evaluation_results",
+        "xgboost_training_runs",
+        "xgboost_horizon_results",
     ):
         assert f"CREATE TABLE {table}" in migrations
 
@@ -57,6 +59,8 @@ def test_migrations_connect_and_are_idempotent() -> None:
             "station_forecast_features",
             "baseline_evaluation_runs",
             "baseline_evaluation_results",
+            "xgboost_training_runs",
+            "xgboost_horizon_results",
             "schema_migrations",
         } <= tables
         views = {
@@ -66,3 +70,4 @@ def test_migrations_connect_and_are_idempotent() -> None:
             ).fetchall()
         }
         assert "app_station_persistence_forecasts" in views
+        assert "app_station_xgboost_forecasts" in views

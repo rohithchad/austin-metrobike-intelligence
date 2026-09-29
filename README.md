@@ -5,9 +5,10 @@ operational data, availability forecasts, an API, and an interactive dashboard.
 
 ## Current scope
 
-The data foundation through leakage-controlled baseline evaluation is complete. Learned
-model training, product endpoints beyond a minimal API health check, and the dashboard
-remain later milestones.
+The data foundation through leakage-controlled XGBoost training and inference tooling is
+complete. Genuine history is not yet sufficient to train a production XGBoost model;
+product endpoints beyond a minimal API health check and the dashboard remain later
+milestones.
 
 Milestone 2 adds a reusable client for Austin's live GBFS 3.0 discovery, station
 information, and station status feeds. It normalizes the published multilingual station
@@ -483,6 +484,60 @@ At genuine publication time 2026-09-29T10:20:00.233763Z, source ages ranged from
 101,774 seconds. Consumers must display or enforce this freshness; persistence availability
 does not make a stale source current. Continue genuine collection before interpreting these
 baselines as model-selection evidence.
+
+## Multi-horizon XGBoost forecasting
+
+Migration 007 adds durable XGBoost training attempts, per-horizon coverage/evaluation
+results, explicit baseline comparisons, bounded forecast fields, shortage-risk fields, and
+`app_station_xgboost_forecasts`. Model artifacts live in the ignored `model-artifacts`
+Docker volume and are never committed.
+
+The production gate requires every 30/60/90/120/180-minute horizon to have at least 100
+rows in each chronological 60/20/20 split, at least 10 stations in each split, and at least
+168 hours across the training origins. The gate is all-or-nothing: an individually eligible
+horizon remains untrained if any requested horizon is insufficient. Fixed XGBoost parameters,
+feature order, training station vocabulary, exact package version, split policy, residual
+scales, metrics, dataset ID, and model UUID are written to the versioned manifest.
+
+Apply the migration, build the CPU-only Intel Mac-compatible image, and assess/train the
+latest successful feature dataset with:
+
+```sh
+docker compose --profile database run --rm migrate
+docker compose --profile features build xgboost-train
+docker compose --profile features run --rm xgboost-train \
+  python -m metrobike_intelligence.ml.xgboost_forecasting train \
+  --dataset-id 8738eb36-64fc-568a-9831-29bfb46a1d1a
+```
+
+The container uses XGBoost's official CPU-only Python distribution to avoid shipping an
+unused NVIDIA runtime. It is limited to 2 CPUs and 2 GB; see the
+[official XGBoost installation guide](https://xgboost.readthedocs.io/en/latest/install.html).
+When a complete model exists, build a current feature dataset and publish forecasts with:
+
+```sh
+docker compose --profile features run --rm xgboost-train \
+  python -m metrobike_intelligence.ml.xgboost_forecasting infer \
+  --dataset-id DATASET_UUID --model-version-id MODEL_UUID
+```
+
+Inference rejects a feature dataset more than 180 seconds old by default. Bike and dock
+predictions are clipped to nonnegative currently usable capacity, and if their sum exceeds
+that capacity they are proportionally reconciled. The displayed 95% residual-scale ranges
+use validation RMSE and are diagnostics, not calibrated prediction intervals.
+
+Shortage risk estimates the chance of available bikes or docks being at most one. It applies
+a Gaussian CDF to the bounded point prediction using that horizon/target's validation RMSE
+and a 0.5 continuity correction. It is explicitly an uncalibrated model-based estimate, not
+an observed probability; future calibration must be validated against broader holdout data.
+
+Genuine run `aa7767cb-6855-572f-90a9-310f8ffde2e1` was correctly marked
+`insufficient_data`. The 30-minute horizon had 99 labels split 59/19/21, below the 100 rows
+required in each partition. Horizons 60/90/120/180 had zero labels. No XGBoost artifact,
+model version, inference output, MAE, or RMSE was created. Its same-dataset baseline
+comparison records the narrow 30-minute persistence result (validation/test bike and dock
+MAE/RMSE all 0.0000) and the four longer horizons as insufficient. This is a blocker, not
+evidence that XGBoost underperforms or matches persistence.
 
 ## Session convention
 

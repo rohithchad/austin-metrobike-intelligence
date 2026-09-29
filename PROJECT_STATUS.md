@@ -503,3 +503,78 @@ operation`; resolve its immutable hash with
 
 **Next step:** Stop here after the health audit commit and push. Begin Milestone 14 only on
 an explicit future request; keep this single collector and its named volume running.
+
+## Milestone 14 — XGBoost forecasting
+
+**Status:** Implementation complete and tested; production training blocked by insufficient
+genuine history. No production XGBoost model or fabricated metric was created.
+
+**Delivered:** Migration 007, a native XGBoost pipeline, and an optional CPU-only Compose
+service implement reproducible coverage assessment, training, validation, holdout evaluation,
+artifact manifests, PostgreSQL model versioning, inference, and application-serving output.
+There are separate bike and dock regressors for every 30/60/90/120/180-minute horizon.
+Training uses the leak-free Milestone 12 features, training-only station vocabulary, fixed
+parameters/seed, validation early stopping, test-only final scoring, and production refitting
+on train plus validation. The manifest retains dataset/model/run identities, exact XGBoost
+version, feature order, station vocabulary, parameters, split policy, selected tree counts,
+residual scales, and shortage-risk semantics.
+
+**Production gate:** Every horizon must have at least 100 genuine rows in each chronological
+60/20/20 partition, 10 represented stations in each partition, and a 168-hour training-origin
+span. The all-horizon gate creates no model version or artifact if any horizon fails. Eligible
+individual horizons remain explicitly untrained rather than being mistaken for a complete
+multi-horizon bundle.
+
+**Bounds and risk:** Inference rejects a stale feature dataset by default. Point predictions
+are clipped to nonnegative current usable capacity and proportionally reconciled when bikes
+plus docks exceed that capacity. The stored residual-scale bounds use validation RMSE and
+are not calibrated intervals. Shortage risk estimates P(available inventory <= 1) with a
+Gaussian validation-residual CDF and integer continuity correction; it is bounded to [0,1]
+and documented as uncalibrated.
+
+**Genuine outcome:** Deterministic run `aa7767cb-6855-572f-90a9-310f8ffde2e1` assessed
+dataset `8738eb36-64fc-568a-9831-29bfb46a1d1a` and finished `insufficient_data`:
+
+| Horizon | Labels | Train / validation / test | Origin / label coverage | Result |
+| --- | ---: | ---: | --- | --- |
+| 30 min | 99 | 59 / 19 / 21 | origins 2026-09-29 08:33:56–08:36:29Z; holdout labels 08:59:26–09:01:32Z | below 100 rows per split |
+| 60 min | 0 | 0 / 0 / 0 | none | no trainable labels |
+| 90 min | 0 | 0 / 0 / 0 | none | no trainable labels |
+| 120 min | 0 | 0 / 0 / 0 | none | no trainable labels |
+| 180 min | 0 | 0 / 0 / 0 | none | no trainable labels |
+
+The same-dataset persistence baseline remains evaluated only at 30 minutes, where its
+validation/test bike and dock MAE/RMSE are all 0.0000 on a narrow unchanged-inventory slice.
+All longer baseline horizons are insufficient. XGBoost has no MAE/RMSE to compare because it
+was not trained; no claim of parity or improvement is made. PostgreSQL contains **0 registered
+XGBoost model versions**, and the `model-artifacts` volume is empty.
+
+**Reproducible commands:**
+
+```sh
+docker compose --profile database run --rm migrate
+docker compose --profile features build xgboost-train
+docker compose --profile features run --rm xgboost-train \
+  python -m metrobike_intelligence.ml.xgboost_forecasting train \
+  --dataset-id 8738eb36-64fc-568a-9831-29bfb46a1d1a
+```
+
+The final CPU-only container used XGBoost 3.4.1 and completed a real native booster fit and
+prediction smoke test. Synthetic data appears only in automated tests; genuine production
+tables received only the truthful insufficient-data assessment.
+
+**Tests:** Full suite with PostgreSQL integration: **41 passed**. New coverage exercises
+chronological splitting, capacity reconciliation, residual intervals, shortage risk,
+all-horizon gating, durable insufficiency, synthetic training/model registration, manifest
+creation, same-dataset baseline linkage, bounded inference, serving-view output, and migration
+idempotence. Ruff, all-profile Compose validation, `git diff --check`, the genuine container
+gate, empty-artifact verification, and a real XGBoost 3.4.1 native fit/predict smoke test
+passed.
+
+**Commit reference:** This status is included in
+`feat: implement multi-horizon XGBoost forecasting`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: implement multi-horizon XGBoost forecasting$'`.
+
+**Next step:** Stop here and await the user's Milestone 15 scope. Keep collecting genuine
+availability and refresh the feature dataset only after sufficient multi-day coverage exists;
+do not lower the gate merely to manufacture a production model.
