@@ -10,6 +10,7 @@ from threading import Event
 
 from metrobike_intelligence.collector.gbfs import AustinGBFSClient, GBFSError
 from metrobike_intelligence.collector.storage import SQLiteObservationStore
+from metrobike_intelligence.collector.validation import StationObservationValidator
 from metrobike_intelligence.logging import configure_logging
 
 LOGGER = logging.getLogger(__name__)
@@ -19,19 +20,28 @@ FAILURE_RETRY_SECONDS = 30
 class StationAvailabilityCollector:
     """Fetch, persist, and schedule genuine GBFS station availability snapshots."""
 
-    def __init__(self, client: AustinGBFSClient, store: SQLiteObservationStore) -> None:
+    def __init__(
+        self,
+        client: AustinGBFSClient,
+        store: SQLiteObservationStore,
+        validator: StationObservationValidator | None = None,
+    ) -> None:
         self.client = client
         self.store = store
+        self.validator = validator or StationObservationValidator()
 
     def collect_once(self) -> int:
         snapshot = self.client.fetch_snapshot()
-        result = self.store.persist(snapshot)
+        validated = self.validator.validate(snapshot)
+        result = self.store.persist(snapshot, validated)
         LOGGER.info(
             "snapshot_persisted",
             extra={
                 "source_status_updated_at": snapshot.status.last_updated.isoformat(),
                 "raw_snapshots_inserted": result.raw_snapshots_inserted,
                 "observations_inserted": result.observations_inserted,
+                "rejected_records": result.rejected_records,
+                "quality_counts": result.quality_counts,
                 "observation_count": self.store.observation_count(),
                 "poll_after_seconds": snapshot.poll_after_seconds,
             },

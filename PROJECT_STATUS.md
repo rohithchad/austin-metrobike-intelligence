@@ -97,7 +97,34 @@ confirming the `postgres-data` volume retained data. No volume was deleted.
 (passed), `docker compose config --quiet` (passed), and `git diff --check` (passed), using
 Python 3.13.
 
-**Commit:** pending
+**Commit:** `8adca6316add468ca78cbba21b5e45113c4739ba` (`feat: implement station database schema`)
 
 **Next step:** Milestone 5 may introduce the Kafka publication boundary and should treat
 PostgreSQL availability snapshots as a durable downstream serving store.
+
+## Milestone 5 — Data validation and quality monitoring
+
+**Status:** Complete
+
+**Delivered:** GBFS-semantic station metadata and status validation; separation of accepted
+records from durable quarantine records; useful machine-readable error codes and details;
+and per-snapshot durable quality counters exposed through `SQLiteObservationStore`.
+Validation covers identifiers, coordinates, source timestamps, negative inventory, capacity
+consistency, status flags, duplicate station-time observations, missing identifiers, and
+stale data based on the source's published TTL. A bad record does not stop valid records in
+the same collection cycle from being stored.
+
+**Live verification:** One genuine collection cycle on 2026-09-29 created a third raw
+snapshot. It validated **86 metadata** and **86 status** records; **85** status observations
+were newly stored and **1** was quarantined as a duplicate station/time observation. The
+local genuine history now contains **3 raw snapshots** and **185 observations**.
+
+**Tests:** `python -m pytest` with `POSTGRES_TEST_URL` (12 passed),
+`python -m ruff check .` (passed), `docker compose config --quiet` (passed), and
+`git diff --check` (passed), using Python 3.13. Tests cover valid, invalid,
+missing-identifier, stale, duplicate, and mixed good/bad collector events.
+
+**Commit:** pending
+
+**Next step:** Milestone 6 may introduce Kafka publication while preserving quality codes,
+quarantine records, and counters as part of the event contract.

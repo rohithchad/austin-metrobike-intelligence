@@ -1,10 +1,12 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 
-from metrobike_intelligence.collector.gbfs import AustinGBFSClient
+from metrobike_intelligence.collector.gbfs import AustinGBFSClient, StationSnapshot
 from metrobike_intelligence.collector.storage import SQLiteObservationStore
+from metrobike_intelligence.collector.validation import StationObservationValidator
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -13,7 +15,7 @@ def _fixture(name: str) -> dict[str, object]:
     return json.loads((FIXTURES / name).read_text())
 
 
-def _snapshot() -> object:
+def _snapshot() -> StationSnapshot:
     payloads = {
         "https://example.test/discovery": _fixture("gbfs_v3_discovery.json"),
         "https://example.test/station_information": _fixture("gbfs_v3_station_information.json"),
@@ -33,12 +35,17 @@ def _snapshot() -> object:
 def test_persists_raw_and_normalized_observations_once(tmp_path: Path) -> None:
     snapshot = _snapshot()
     with SQLiteObservationStore(tmp_path / "observations.sqlite3") as store:
-        first = store.persist(snapshot)  # type: ignore[arg-type]
-        second = store.persist(snapshot)  # type: ignore[arg-type]
+        validated = StationObservationValidator().validate(
+            snapshot, datetime(2026, 9, 29, 8, 28, 30, tzinfo=UTC)
+        )
+        first = store.persist(snapshot, validated)
+        second = store.persist(snapshot, validated)
 
         assert first.raw_snapshots_inserted == 1
         assert first.observations_inserted == 1
         assert second.raw_snapshots_inserted == 0
         assert second.observations_inserted == 0
+        assert second.rejected_records == 1
         assert store.raw_snapshot_count() == 1
         assert store.observation_count() == 1
+        assert store.quality_counts()["rejected_duplicate_observation"] == 1

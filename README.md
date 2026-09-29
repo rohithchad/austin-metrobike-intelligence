@@ -64,6 +64,15 @@ Docker volume. Inspect the live count with
 host-run collector, or `docker compose exec collector sqlite3 /var/lib/metrobike/observations.sqlite3 'SELECT COUNT(*) FROM station_observations;'`
 for the container. Stop the one collector with `docker compose --profile collector stop collector`.
 
+## Data quality monitoring
+
+Every collection validates GBFS station metadata and status before normalized persistence.
+Accepted records remain queryable in `station_observations`; invalid or duplicate records
+are retained in `quarantined_records` with issue codes and details. The durable quality
+counters are exposed through `SQLiteObservationStore.quality_counts()` for a future API or
+monitoring job. Validation uses GBFS identifiers, coordinates, published TTL freshness,
+inventory/capacity relationships, operating flags, and station-time uniqueness.
+
 ## PostgreSQL schema
 
 Set a local `POSTGRES_PASSWORD` in ignored `.env`, then apply the versioned schema from a

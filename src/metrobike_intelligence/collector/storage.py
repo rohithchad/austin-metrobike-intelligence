@@ -9,12 +9,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from metrobike_intelligence.collector.gbfs import StationMetadata, StationSnapshot
+from metrobike_intelligence.collector.validation import RejectedRecord, ValidatedSnapshot
 
 
 @dataclass(frozen=True)
 class PersistResult:
     raw_snapshots_inserted: int
     observations_inserted: int
+    rejected_records: int
+    quality_counts: dict[str, int]
 
 
 class SQLiteObservationStore:
@@ -83,14 +86,39 @@ class SQLiteObservationStore:
 
             CREATE INDEX IF NOT EXISTS ix_station_observations_station_time
                 ON station_observations(station_id, source_reported_at);
+
+            CREATE TABLE IF NOT EXISTS quarantined_records (
+                id INTEGER PRIMARY KEY,
+                raw_snapshot_id INTEGER NOT NULL REFERENCES raw_snapshots(id),
+                record_type TEXT NOT NULL,
+                station_id TEXT,
+                source_reported_at TEXT,
+                error_codes_json TEXT NOT NULL,
+                error_details_json TEXT NOT NULL,
+                quarantined_at TEXT NOT NULL,
+                UNIQUE(
+                    raw_snapshot_id, record_type, station_id, source_reported_at, error_codes_json
+                )
+            );
+
+            CREATE TABLE IF NOT EXISTS snapshot_quality_metrics (
+                raw_snapshot_id INTEGER NOT NULL REFERENCES raw_snapshots(id),
+                metric_name TEXT NOT NULL,
+                metric_count INTEGER NOT NULL,
+                recorded_at TEXT NOT NULL,
+                PRIMARY KEY (raw_snapshot_id, metric_name)
+            );
             """
         )
         self._connection.commit()
 
     def persist(
-        self, snapshot: StationSnapshot, ingested_at: datetime | None = None
+        self,
+        snapshot: StationSnapshot,
+        validated: ValidatedSnapshot,
+        ingested_at: datetime | None = None,
     ) -> PersistResult:
-        """Atomically persist a source snapshot, skipping already-observed station states."""
+        """Persist source data, accepted records, quality counts, and quarantined records."""
         ingested = (ingested_at or datetime.now(UTC)).astimezone(UTC).isoformat()
         raw_cursor = self._connection.execute(
             """
@@ -112,10 +140,11 @@ class SQLiteObservationStore:
         )
         raw_inserted = raw_cursor.rowcount
         raw_id = self._raw_snapshot_id(snapshot.status.last_updated.isoformat())
-        for metadata in snapshot.metadata:
+        for metadata in validated.accepted_metadata:
             self._upsert_station(metadata, ingested)
         observations_inserted = 0
-        for status in snapshot.statuses:
+        rejected = list(validated.rejected_records)
+        for status in validated.accepted_statuses:
             cursor = self._connection.execute(
                 """
                 INSERT OR IGNORE INTO station_observations (
@@ -140,8 +169,27 @@ class SQLiteObservationStore:
                 ),
             )
             observations_inserted += cursor.rowcount
+            if cursor.rowcount == 0:
+                rejected.append(
+                    RejectedRecord(
+                        "station_availability",
+                        status.station_id,
+                        status.last_reported,
+                        (),
+                    )
+                )
+        quality_counts = dict(validated.quality_counts)
+        duplicate_count = sum(not record.issues for record in rejected)
+        if duplicate_count:
+            quality_counts["rejected_duplicate_observation"] = (
+                quality_counts.get("rejected_duplicate_observation", 0) + duplicate_count
+            )
+        quality_counts["rejected_records"] = len(rejected)
+        for rejected_record in rejected:
+            self._quarantine(raw_id, rejected_record, ingested)
+        self._record_quality_counts(raw_id, quality_counts, ingested)
         self._connection.commit()
-        return PersistResult(raw_inserted, observations_inserted)
+        return PersistResult(raw_inserted, observations_inserted, len(rejected), quality_counts)
 
     def observation_count(self) -> int:
         row = self._connection.execute("SELECT COUNT(*) FROM station_observations").fetchone()
@@ -149,6 +197,14 @@ class SQLiteObservationStore:
 
     def raw_snapshot_count(self) -> int:
         return int(self._connection.execute("SELECT COUNT(*) FROM raw_snapshots").fetchone()[0])
+
+    def quality_counts(self) -> dict[str, int]:
+        """Return aggregated monitoring counters from durable snapshot quality records."""
+        rows = self._connection.execute(
+            "SELECT metric_name, SUM(metric_count) "
+            "FROM snapshot_quality_metrics GROUP BY metric_name"
+        ).fetchall()
+        return {str(name): int(count) for name, count in rows}
 
     def _raw_snapshot_id(self, source_status_updated_at: str) -> int:
         row = self._connection.execute(
@@ -190,6 +246,46 @@ class SQLiteObservationStore:
                 updated_at,
             ),
         )
+
+    def _quarantine(
+        self, raw_snapshot_id: int, record: RejectedRecord, quarantined_at: str
+    ) -> None:
+        codes = [issue.code for issue in record.issues] or ["duplicate_observation"]
+        details = [issue.detail for issue in record.issues] or [
+            "Already stored station/time event."
+        ]
+        self._connection.execute(
+            """
+            INSERT OR IGNORE INTO quarantined_records (
+                raw_snapshot_id, record_type, station_id, source_reported_at,
+                error_codes_json, error_details_json, quarantined_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                raw_snapshot_id,
+                record.record_type,
+                record.station_id,
+                record.source_reported_at.isoformat() if record.source_reported_at else None,
+                json.dumps(codes),
+                json.dumps(details),
+                quarantined_at,
+            ),
+        )
+
+    def _record_quality_counts(
+        self, raw_snapshot_id: int, counts: dict[str, int], recorded_at: str
+    ) -> None:
+        for metric_name, metric_count in counts.items():
+            self._connection.execute(
+                """
+                INSERT INTO snapshot_quality_metrics (
+                    raw_snapshot_id, metric_name, metric_count, recorded_at
+                ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(raw_snapshot_id, metric_name) DO UPDATE
+                    SET metric_count = excluded.metric_count
+                """,
+                (raw_snapshot_id, metric_name, metric_count, recorded_at),
+            )
 
 
 def _sqlite_boolean(value: bool | None) -> int | None:

@@ -41,6 +41,17 @@ workers use the Compose DNS name `postgres`; host-only import tooling may use `l
 through the published port. The SQLite import command is idempotent and reads the existing
 collector database without modifying it.
 
+## Validation and quarantine
+
+The collector validates each normalized snapshot before writing accepted observations.
+It uses GBFS semantics: IDs must be present, coordinates must be geographical coordinates,
+feed freshness is measured against the publisher's TTL, station status timestamps cannot be
+newer than their feed, inventory cannot be negative or exceed station capacity, and an
+uninstalled station cannot advertise renting or returning. Invalid records, including
+station-time duplicates, enter a durable quarantine table with machine-readable codes and
+human-readable details. Per-snapshot counters are stored separately, so monitoring can
+distinguish accepted, rejected, and rejection-category counts without replaying raw feeds.
+
 ## Repository layout
 
 ```

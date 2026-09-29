@@ -66,3 +66,12 @@ collector.
 historical analysis, pipeline auditability, model registration, and forecasts. Applying
 migrations is repeatable, and importing existing SQLite history is idempotent and leaves
 the original genuine collector database unchanged.
+
+## ADR-009: Quarantine invalid GBFS records without stopping collection
+
+**Decision:** validate every normalized GBFS record before persistence, store invalid or
+duplicate records in SQLite quarantine storage, and record per-snapshot quality counters.
+
+**Why:** one malformed station event must not prevent genuine healthy stations from building
+the historical training set. The raw feed remains available for investigation, while issue
+details and aggregate counts support later monitoring and remediation.
