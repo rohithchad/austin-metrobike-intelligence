@@ -46,3 +46,13 @@ dataclasses and retain the published TTL alongside every snapshot.
 arrays, boolean operating flags, vehicle dock capacities, and vehicle-type counts. The
 client discovers URLs every retrieval, bounds requests with timeouts/retries/backoff, and
 requires future collectors to honor the source cadence.
+
+## ADR-007: SQLite is the Milestone 3 collector store
+
+**Decision:** use a local SQLite database with WAL mode for standalone collection before
+introducing Kafka, Spark, or PostgreSQL processing.
+
+**Why:** it lets real observations accumulate immediately with low operational overhead.
+The store keeps lossless source documents and queryable normalized rows, deduplicates on
+source timestamps, and is mounted in a persistent Docker volume for the long-running
+collector.

@@ -21,6 +21,17 @@ GBFS 3.0; its discovery and station feeds advertise a 30-second TTL. `AustinGBFS
 returns a `StationSnapshot` with `poll_after_seconds` equal to the most restrictive
 published TTL, which is the lower bound for a future scheduler's collection cadence.
 
+## Persistent collection
+
+`StationAvailabilityCollector` runs independently of the future streaming stack. Each
+cycle stores the original discovery, station-information, and station-status JSON as a raw
+snapshot, then stores normalized station metadata and availability observations in SQLite.
+An observation includes station ID, source reported/status timestamps, ingestion timestamp,
+bike and dock counts, disabled counts, and installed/renting/returning flags. Raw status
+feed timestamps and station reported timestamps are unique keys, so rerunning a collector
+after a restart does not duplicate source observations. SQLite WAL mode and the Compose
+`collector-data` volume preserve history across process and container restarts.
+
 ## Repository layout
 
 ```

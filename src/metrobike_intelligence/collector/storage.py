@@ -1,0 +1,196 @@
+"""Durable local storage for genuine GBFS collection records."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from metrobike_intelligence.collector.gbfs import StationMetadata, StationSnapshot
+
+
+@dataclass(frozen=True)
+class PersistResult:
+    raw_snapshots_inserted: int
+    observations_inserted: int
+
+
+class SQLiteObservationStore:
+    """Store raw source documents and normalized station observations in SQLite."""
+
+    def __init__(self, database_path: str | Path) -> None:
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._connection = sqlite3.connect(self.path)
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute("PRAGMA journal_mode = WAL")
+        self._initialize()
+
+    def close(self) -> None:
+        self._connection.close()
+
+    def __enter__(self) -> SQLiteObservationStore:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _initialize(self) -> None:
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS raw_snapshots (
+                id INTEGER PRIMARY KEY,
+                source_status_updated_at TEXT NOT NULL UNIQUE,
+                source_information_updated_at TEXT NOT NULL,
+                source_discovery_updated_at TEXT NOT NULL,
+                ingested_at TEXT NOT NULL,
+                discovery_json TEXT NOT NULL,
+                station_information_json TEXT NOT NULL,
+                station_status_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS stations (
+                station_id TEXT PRIMARY KEY,
+                external_id TEXT,
+                name TEXT NOT NULL,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                capacity INTEGER,
+                address TEXT,
+                is_charging_station INTEGER,
+                is_virtual_station INTEGER,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS station_observations (
+                id INTEGER PRIMARY KEY,
+                raw_snapshot_id INTEGER NOT NULL REFERENCES raw_snapshots(id),
+                station_id TEXT NOT NULL REFERENCES stations(station_id),
+                source_reported_at TEXT NOT NULL,
+                source_status_updated_at TEXT NOT NULL,
+                ingested_at TEXT NOT NULL,
+                bikes_available INTEGER NOT NULL,
+                bikes_disabled INTEGER NOT NULL,
+                docks_available INTEGER NOT NULL,
+                docks_disabled INTEGER NOT NULL,
+                is_installed INTEGER NOT NULL,
+                is_renting INTEGER NOT NULL,
+                is_returning INTEGER NOT NULL,
+                UNIQUE(station_id, source_reported_at)
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_station_observations_station_time
+                ON station_observations(station_id, source_reported_at);
+            """
+        )
+        self._connection.commit()
+
+    def persist(
+        self, snapshot: StationSnapshot, ingested_at: datetime | None = None
+    ) -> PersistResult:
+        """Atomically persist a source snapshot, skipping already-observed station states."""
+        ingested = (ingested_at or datetime.now(UTC)).astimezone(UTC).isoformat()
+        raw_cursor = self._connection.execute(
+            """
+            INSERT OR IGNORE INTO raw_snapshots (
+                source_status_updated_at, source_information_updated_at,
+                source_discovery_updated_at, ingested_at, discovery_json,
+                station_information_json, station_status_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                snapshot.status.last_updated.isoformat(),
+                snapshot.information.last_updated.isoformat(),
+                snapshot.discovery.last_updated.isoformat(),
+                ingested,
+                json.dumps(snapshot.raw_discovery, sort_keys=True),
+                json.dumps(snapshot.raw_information, sort_keys=True),
+                json.dumps(snapshot.raw_status, sort_keys=True),
+            ),
+        )
+        raw_inserted = raw_cursor.rowcount
+        raw_id = self._raw_snapshot_id(snapshot.status.last_updated.isoformat())
+        for metadata in snapshot.metadata:
+            self._upsert_station(metadata, ingested)
+        observations_inserted = 0
+        for status in snapshot.statuses:
+            cursor = self._connection.execute(
+                """
+                INSERT OR IGNORE INTO station_observations (
+                    raw_snapshot_id, station_id, source_reported_at, source_status_updated_at,
+                    ingested_at, bikes_available, bikes_disabled, docks_available, docks_disabled,
+                    is_installed, is_renting, is_returning
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    raw_id,
+                    status.station_id,
+                    status.last_reported.isoformat(),
+                    snapshot.status.last_updated.isoformat(),
+                    ingested,
+                    status.vehicles_available,
+                    status.vehicles_disabled,
+                    status.docks_available,
+                    status.docks_disabled,
+                    int(status.is_installed),
+                    int(status.is_renting),
+                    int(status.is_returning),
+                ),
+            )
+            observations_inserted += cursor.rowcount
+        self._connection.commit()
+        return PersistResult(raw_inserted, observations_inserted)
+
+    def observation_count(self) -> int:
+        row = self._connection.execute("SELECT COUNT(*) FROM station_observations").fetchone()
+        return int(row[0])
+
+    def raw_snapshot_count(self) -> int:
+        return int(self._connection.execute("SELECT COUNT(*) FROM raw_snapshots").fetchone()[0])
+
+    def _raw_snapshot_id(self, source_status_updated_at: str) -> int:
+        row = self._connection.execute(
+            "SELECT id FROM raw_snapshots WHERE source_status_updated_at = ?",
+            (source_status_updated_at,),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Raw snapshot insertion did not produce a durable record")
+        return int(row[0])
+
+    def _upsert_station(self, station: StationMetadata, updated_at: str) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO stations (
+                station_id, external_id, name, latitude, longitude, capacity, address,
+                is_charging_station, is_virtual_station, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(station_id) DO UPDATE SET
+                external_id = excluded.external_id,
+                name = excluded.name,
+                latitude = excluded.latitude,
+                longitude = excluded.longitude,
+                capacity = excluded.capacity,
+                address = excluded.address,
+                is_charging_station = excluded.is_charging_station,
+                is_virtual_station = excluded.is_virtual_station,
+                updated_at = excluded.updated_at
+            """,
+            (
+                station.station_id,
+                station.external_id,
+                station.display_name,
+                station.latitude,
+                station.longitude,
+                station.capacity,
+                station.address,
+                _sqlite_boolean(station.is_charging_station),
+                _sqlite_boolean(station.is_virtual_station),
+                updated_at,
+            ),
+        )
+
+
+def _sqlite_boolean(value: bool | None) -> int | None:
+    return None if value is None else int(value)

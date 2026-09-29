@@ -96,6 +96,9 @@ class StationSnapshot:
     status: GBFSFeed
     metadata: tuple[StationMetadata, ...]
     statuses: tuple[StationStatus, ...]
+    raw_discovery: Mapping[str, Any]
+    raw_information: Mapping[str, Any]
+    raw_status: Mapping[str, Any]
 
     @property
     def poll_after_seconds(self) -> int:
@@ -253,6 +256,9 @@ class AustinGBFSClient:
             status=_feed_header(status_payload, "station_status"),
             metadata=self._parse_metadata(information_payload),
             statuses=self._parse_statuses(status_payload),
+            raw_discovery=discovery_payload,
+            raw_information=information_payload,
+            raw_status=status_payload,
         )
 
     def _get_json(self, url: str) -> Mapping[str, Any]:

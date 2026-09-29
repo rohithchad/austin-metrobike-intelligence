@@ -5,15 +5,19 @@ operational data, availability forecasts, an API, and an interactive dashboard.
 
 ## Current scope
 
-Milestone 1 establishes the project structure and developer tooling only. It does not
-collect data, run Kafka/Spark jobs, train a model, or expose product endpoints beyond a
-minimal API health check.
+The foundation, live GBFS integration, and independent persistent collector are complete.
+Kafka/Spark processing, forecasting, and product endpoints beyond a minimal API health
+check remain later milestones.
 
 Milestone 2 adds a reusable client for Austin's live GBFS 3.0 discovery, station
 information, and station status feeds. It normalizes the published multilingual station
 metadata, capacities, availability counts, and timestamps. The client returns the
 publisher's TTL as `poll_after_seconds`; callers must wait at least that long before the
 next snapshot rather than using a hard-coded polling interval.
+
+Milestone 3 adds the independent availability collector. It stores raw GBFS documents,
+normalized station metadata, and deduplicated status observations in SQLite; no Kafka,
+Spark, or model service is required to collect the historical data needed for forecasting.
 
 ## Planned system
 
@@ -39,6 +43,26 @@ Streamlit provides an operator-friendly view.
 3. Copy `.env.example` to `.env` and change local values as needed.
 4. Run tests: `python -m pytest`.
 5. Start local infrastructure when Docker Desktop is running: `docker compose up -d`.
+
+## Run the genuine collector
+
+The collector persists its database outside Git. To collect one genuine source snapshot:
+
+```sh
+python -m metrobike_intelligence.collector.service --database data/observations.sqlite3 --once
+```
+
+To keep it collecting continuously (one instance only), use:
+
+```sh
+docker compose --profile collector up -d collector
+```
+
+It uses the source-published TTL between cycles and writes to the durable `collector-data`
+Docker volume. Inspect the live count with
+`sqlite3 data/observations.sqlite3 'SELECT COUNT(*) FROM station_observations;'` for a
+host-run collector, or `docker compose exec collector sqlite3 /var/lib/metrobike/observations.sqlite3 'SELECT COUNT(*) FROM station_observations;'`
+for the container. Stop the one collector with `docker compose --profile collector stop collector`.
 
 Docker images and compose settings are multi-platform and use modest, single-node local
 defaults suitable for an Intel Mac. Service volumes are intentionally ignored by Git.

@@ -36,5 +36,17 @@ services:
       timeout: 10s
       retries: 12
 
+  collector:
+    build: .
+    profiles: ["collector"]
+    command:
+      ["python", "-m", "metrobike_intelligence.collector.service", "--database", "/var/lib/metrobike/observations.sqlite3"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - collector-data:/var/lib/metrobike
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  collector-data:

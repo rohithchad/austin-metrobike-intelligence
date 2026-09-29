@@ -43,7 +43,33 @@ successfully retrieved and normalized 86 metadata and 86 status records.
 `git diff --check` (passed), using Python 3.13. Fixtures are reduced examples of the live
 schema inspected on 2026-09-29.
 
-**Commit:** pending
+**Commit:** `519f8a1156dff3081a9adc79155626ce670eebb8` (`feat: integrate Austin GBFS data source`)
 
 **Next step:** Milestone 3 may introduce the scheduled collection process and Kafka
 publication; it must use `StationSnapshot.poll_after_seconds` for its cadence.
+
+## Milestone 3 — Persistent genuine station-availability collector
+
+**Status:** Complete
+
+**Delivered:** A standalone TTL-aware collector with structured logging, graceful
+SIGINT/SIGTERM shutdown, GBFS request retries/backoff, and SQLite WAL storage. It retains
+raw discovery/information/status source documents, normalized station metadata, and
+deduplicated station observations with IDs, source/ingestion timestamps, bike and dock
+counts, disabled counts, and operating flags. The Compose `collector` profile mounts a
+persistent `collector-data` volume and has no Kafka, Spark, or model dependency.
+
+**Live verification:** A single bounded process ran two genuine GBFS polling cycles on
+2026-09-29 and exited. The ignored `data/observations.sqlite3` contains **2 raw snapshots**
+and **100 genuine normalized observations**: 86 from the initial cycle and 14 new station
+reports in the subsequent source-TTL cycle. A process check confirmed no collector remains
+running.
+
+**Tests:** `python -m pytest` (5 passed), `python -m ruff check .` (passed),
+`docker compose config --quiet` (passed), and `git diff --check` (passed), using Python
+3.13. Live collection was verified with `--max-cycles 2`.
+
+**Commit:** pending
+
+**Next step:** Milestone 4 may add the Kafka publication boundary. Preserve the collector's
+raw and normalized records as the historical source for later processing and forecasting.

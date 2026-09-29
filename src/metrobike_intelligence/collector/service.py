@@ -1,0 +1,85 @@
+"""Long-running, standalone collector for genuine Austin MetroBike availability data."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import signal
+from pathlib import Path
+from threading import Event
+
+from metrobike_intelligence.collector.gbfs import AustinGBFSClient, GBFSError
+from metrobike_intelligence.collector.storage import SQLiteObservationStore
+from metrobike_intelligence.logging import configure_logging
+
+LOGGER = logging.getLogger(__name__)
+FAILURE_RETRY_SECONDS = 30
+
+
+class StationAvailabilityCollector:
+    """Fetch, persist, and schedule genuine GBFS station availability snapshots."""
+
+    def __init__(self, client: AustinGBFSClient, store: SQLiteObservationStore) -> None:
+        self.client = client
+        self.store = store
+
+    def collect_once(self) -> int:
+        snapshot = self.client.fetch_snapshot()
+        result = self.store.persist(snapshot)
+        LOGGER.info(
+            "snapshot_persisted",
+            extra={
+                "source_status_updated_at": snapshot.status.last_updated.isoformat(),
+                "raw_snapshots_inserted": result.raw_snapshots_inserted,
+                "observations_inserted": result.observations_inserted,
+                "observation_count": self.store.observation_count(),
+                "poll_after_seconds": snapshot.poll_after_seconds,
+            },
+        )
+        return snapshot.poll_after_seconds
+
+    def run_forever(self, stop_event: Event, max_cycles: int | None = None) -> None:
+        cycles = 0
+        while not stop_event.is_set() and (max_cycles is None or cycles < max_cycles):
+            try:
+                wait_seconds = self.collect_once()
+                cycles += 1
+            except GBFSError:
+                LOGGER.exception(
+                    "snapshot_collection_failed",
+                    extra={"retry_in_seconds": FAILURE_RETRY_SECONDS},
+                )
+                wait_seconds = FAILURE_RETRY_SECONDS
+            if not stop_event.is_set() and (max_cycles is None or cycles < max_cycles):
+                LOGGER.info("collector_waiting", extra={"wait_seconds": wait_seconds})
+                stop_event.wait(wait_seconds)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", type=Path, default=Path("data/observations.sqlite3"))
+    parser.add_argument("--once", action="store_true", help="Collect one snapshot and exit.")
+    parser.add_argument("--max-cycles", type=int, help="Collect this many snapshots, then exit.")
+    arguments = parser.parse_args()
+    if arguments.max_cycles is not None and arguments.max_cycles < 1:
+        parser.error("--max-cycles must be at least 1")
+
+    configure_logging()
+    stop_event = Event()
+
+    def request_shutdown(_: int, __: object) -> None:
+        LOGGER.info("collector_shutdown_requested")
+        stop_event.set()
+
+    signal.signal(signal.SIGINT, request_shutdown)
+    signal.signal(signal.SIGTERM, request_shutdown)
+    with AustinGBFSClient() as client, SQLiteObservationStore(arguments.database) as store:
+        collector = StationAvailabilityCollector(client, store)
+        if arguments.once:
+            collector.collect_once()
+        else:
+            collector.run_forever(stop_event, max_cycles=arguments.max_cycles)
+
+
+if __name__ == "__main__":
+    main()
