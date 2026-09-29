@@ -94,3 +94,17 @@ the observation, then publish it with one idempotent Kafka producer per collecto
 **Why:** Kafka availability must not determine whether genuine observations are retained.
 Stable event IDs, station keys, acknowledgements, delivery callbacks, and retained failed
 outbox rows make retries safe while keeping the original independent collector path intact.
+
+## ADR-012: Pinned Docker Spark runtime and checkpointed file sinks
+
+Use Spark 3.5.3 with its matching Scala 2.12 Kafka connector, local[2], 1 GB heap and
+2 GB container memory. Docker supplies the Java/Python runtime on Intel macOS. Remove
+unbounded host PySpark installation from the pipeline extra to avoid runtime/connector drift.
+Use native Parquet streaming sinks for recoverable microbatch commits. Route invalid
+events before watermarking; retain source payload and Kafka offsets. A ten-minute source
+event-time watermark bounds retry deduplication state; it is an explicit local lateness
+policy, not permanent event uniqueness or a GBFS freshness rule. Preserve both checkpoints
+and output files, and run one owner of those checkpoints. Source data loss fails loudly.
+
+Connector reference: https://spark.apache.org/docs/3.5.6/structured-streaming-kafka-integration.html
+(same 3.5 connector family; the deployed artifact and runtime are both pinned to 3.5.3).

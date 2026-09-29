@@ -137,7 +137,56 @@ after Kafka acknowledges delivery. If Kafka is unavailable, collection continues
 event remains pending for the next cycle. Do not run multiple collector processes against
 the same SQLite database.
 
-## Project convention
+## Spark Structured Streaming (Milestone 8)
+
+The supported Spark runtime is the Docker image in `Dockerfile.spark`: Spark 3.5.3,
+Scala 2.12, bundled Java/Python, and connector
+`org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3`. Host Python 3.13 and a host Java
+installation are not required. Allocate at least 5 GB to Docker Desktop for Kafka,
+PostgreSQL and Spark together. Spark uses local[2], a 1 GB driver heap, a 2 GB container
+limit, and two shuffle partitions. First startup downloads Maven dependencies into
+the persistent `spark-ivy` cache (requires network access).
+
+```sh
+docker compose --profile streaming --profile processing build spark
+docker compose --profile streaming --profile processing up -d spark
+docker compose logs -f spark
+docker compose stop spark
+```
+
+For a bounded catch-up and restart verification, run this twice, sequentially:
+
+```sh
+docker compose --profile streaming --profile processing run --rm --no-deps spark \
+  /app/src/metrobike_intelligence/streaming/spark_job.py --available-now
+```
+
+Run actual Spark tests (synthetic fixtures in temporary files, never production Kafka):
+
+```sh
+docker compose --profile streaming --profile processing run --rm --no-deps spark /app/spark_checks.py
+```
+
+The job consumes `kafka:29092`, normalizes v1 timestamps to UTC and station IDs by trimming
+whitespace, validates required fields/types, IDs, timestamp order and nonnegative counts.
+It preserves raw JSON and Kafka topic/partition/offset for investigations. Capacity and
+coordinates are absent from the v1 event and cannot be checked here. Boolean operating
+flags are independently validated; closed stations are not automatically invalid.
+
+Accepted records go to `/state/accepted`, invalid records with error codes to
+`/state/quarantine`. Separate checkpoints under `/state/checkpoints` and both Parquet
+outputs share the persistent `spark-state` volume. Keep outputs and checkpoints together;
+never delete them to restart. Run only one job per checkpoint directory (stop the Compose
+service before a bounded run). Kafka data loss raises an error rather than skipping offsets.
+
+The ten-minute watermark is a lateness policy relative to the maximum observed source
+event time, not wall-clock freshness. Accepted events deduplicate by event_id within this
+window; later arrivals beyond the watermark may be dropped and are counted in Spark's
+state-operator progress metrics. This is bounded deduplication, not a permanent uniqueness
+guarantee. Invalid records are routed before watermarking. Each sink commits independently;
+checkpoint recovery reconciles each on restart. Progress JSON is printed for bounded runs.
+
+## Session convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly
 one meaningful milestone, runs relevant tests, reviews the diff, commits the scoped work

@@ -71,6 +71,16 @@ the latest failure. Event IDs are deterministic UUIDs of station ID plus GBFS
 `last_reported`; payload schema `1.0` includes source, ingestion, inventory, and operating
 status fields. Kafka downtime therefore delays streaming without losing durable collection.
 
+## Structured Streaming processing
+
+Milestone 8 adds a separate Spark 3.5.3 Structured Streaming service consuming the v1
+Kafka observation contract. Two independent checkpointed Parquet sinks retain accepted
+events and quarantined payloads/errors with Kafka provenance. Event time is GBFS
+`source_reported_at`; a ten-minute watermark bounds deduplication state by `event_id`.
+Late events may be dropped by Spark and reported in progress metrics. The independent
+collector remains the durable raw history. Sink output and checkpoints live together in
+the `spark-state` Docker volume and must be preserved across restarts.
+
 ## Repository layout
 
 ```

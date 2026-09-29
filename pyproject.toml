@@ -28,7 +28,6 @@ pipeline = [
   "xgboost>=2.1,<4.0",
   "pandas>=2.2,<4.0",
   "pyarrow>=17,<30",
-  "pyspark>=3.5,<5.0",
 ]
 dev = [
   "pytest>=8.3,<9.0",

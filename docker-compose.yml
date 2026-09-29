@@ -79,6 +79,21 @@ services:
       - collector-data:/var/lib/metrobike
     restart: unless-stopped
 
+  spark:
+    build:
+      context: .
+      dockerfile: Dockerfile.spark
+    profiles: ["processing"]
+    mem_limit: 2g
+    cpus: 2.0
+    volumes:
+      - spark-state:/state
+      - spark-ivy:/tmp/ivy
+    stop_grace_period: 45s
+    depends_on:
+      kafka:
+        condition: service_healthy
+
   migrate:
     build: .
     profiles: ["database"]
@@ -93,3 +108,5 @@ volumes:
   postgres-data:
   collector-data:
   kafka-data:
+  spark-state:
+  spark-ivy:

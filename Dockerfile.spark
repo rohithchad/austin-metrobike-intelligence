@@ -1,0 +1,9 @@
+FROM apache/spark:3.5.3-python3
+USER root
+RUN mkdir -p /state /tmp/ivy && chown -R spark:spark /state /tmp/ivy
+COPY src /app/src
+COPY tests/spark_checks.py /app/spark_checks.py
+ENV PYTHONPATH=/app/src
+USER spark
+ENTRYPOINT ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1g", "--conf", "spark.jars.ivy=/tmp/ivy", "--packages", "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3"]
+CMD ["/app/src/metrobike_intelligence/streaming/spark_job.py"]

@@ -182,7 +182,36 @@ local genuine history contained **270 observations**. No duplicate collector was
 event identifiers, successful callbacks, failed delivery retention, and continued durable
 collection during broker failure.
 
-**Commit:** pending
+**Commit:** `d5d38fb74a9bf61b4b4a151e424ae9a2772fd130` (`feat: publish live observations to Kafka`)
 
 **Next step:** Milestone 8 may consume station observation events for downstream processing;
 it should use `event_id` for idempotence and treat schema version `1.0` as the contract.
+
+## Milestone 8 — PySpark Structured Streaming
+
+**Status:** Complete; implementation and local verification passed.
+
+**Delivered:** Real Spark Kafka source; explicit v1 schema; UTC normalization; validation
+and quarantined payloads/error codes; source event-time watermark and event-ID deduplication;
+native checkpointed Parquet sinks; persistent output/checkpoint and connector-cache volumes.
+Pinned Spark 3.5.3/Scala 2.12 connector, local[2], 1 GB driver heap, 2 GB container memory.
+The tested runtime is Linux amd64 with Java 11, isolated from host Python/Java versions.
+
+**Genuine verification:** Read the existing 85 collector-produced Kafka messages into
+85 accepted Parquet rows and 0 quarantined rows. A new container resumed the same two
+query IDs/checkpoints, read 0 new messages, and retained exactly 85/0 output rows.
+No synthetic events were published to Kafka; test fixtures use temporary file streams.
+
+**Tests:** Actual Spark parsing/normalization, missing and invalid fields, deduplication
+across restarted queries, checkpoint resume, and lateness tests run via `tests/spark_checks.py`.
+Host suite: 16 passed, 1 PostgreSQL integration test skipped without its URL.
+Spark container tests exited successfully, including watermark late-event rejection.
+Ruff, Compose configuration validation, and `git diff --check` passed.
+
+**Commit reference:** The commit containing this status entry, with subject
+`feat: process station events with Spark`; resolve using
+`git log -1 --format=%H --grep='^feat: process station events with Spark$'`.
+A literal self-hash cannot be embedded in its own commit without changing that hash.
+
+**Next step:** Await the user's Milestone 9 scope. Preserve Spark checkpoints and outputs;
+bounded validation jobs exited and no continuous Spark job was left running.
