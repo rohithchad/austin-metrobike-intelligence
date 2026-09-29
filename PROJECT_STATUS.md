@@ -208,10 +208,52 @@ Host suite: 16 passed, 1 PostgreSQL integration test skipped without its URL.
 Spark container tests exited successfully, including watermark late-event rejection.
 Ruff, Compose configuration validation, and `git diff --check` passed.
 
-**Commit reference:** The commit containing this status entry, with subject
-`feat: process station events with Spark`; resolve using
-`git log -1 --format=%H --grep='^feat: process station events with Spark$'`.
-A literal self-hash cannot be embedded in its own commit without changing that hash.
+**Commit:** `ef1275797eb80707d5e8014ae4fb6065303befc9` (`feat: process station events with Spark`)
 
 **Next step:** Await the user's Milestone 9 scope. Preserve Spark checkpoints and outputs;
 bounded validation jobs exited and no continuous Spark job was left running.
+
+## Milestone 9 — Fault-tolerant streaming persistence
+
+**Status:** Complete; implementation and local verification passed.
+
+**Delivered:** A separate checkpointed Spark file-source query tails committed accepted
+Parquet history into PostgreSQL. Whole-batch transactions, station/source-time uniqueness,
+unique event IDs, and atomic event receipts make replays idempotent at the logical observation
+level. Migration 002 preserves existing history and permits NULL metadata/raw-snapshot
+references for information absent from Kafka v1. Fixed Docker migration discovery and added
+a missing-migrations failure guard. Database failures propagate without acknowledging batches.
+
+**Genuine verification:** One genuine API cycle fetched all three GBFS endpoints (HTTP 200),
+stored 85 new observations and delivered all 85 to Kafka, leaving 0 pending. Spark history
+grew from 85 to 170 accepted rows (0 quarantined). PostgreSQL persisted all 170 streaming
+events alongside the original 100 imported observations: **270 observations, 170 receipts,
+2 original raw snapshots**. SQLite retains **355 genuine observations**.
+
+Traced event `002a0272-3a4c-5aa9-bcd6-c1a5c194cd47`, station `101`, reported
+`2026-09-29T09:15:16.563+00:00`, bikes available `0`, from collector outbox to PostgreSQL
+with matching fields and Kafka partition 2/offset 17. Replayed the unchanged genuine payload
+at partition 2/offset 34. A fresh Spark consumer reused its checkpoint, consumed 1 record,
+reported 1 duplicate dropped, and retained exactly 170 accepted Parquet rows.
+An ordinary PostgreSQL container restart retained the 270/170/2 counts without volume deletion.
+A fresh persistence container resumed its checkpoint successfully; final counts remained
+270/170/2 with zero duplicate station/source-time groups.
+
+**Tests:** Host suite with PostgreSQL integration: **22 passed**. Real Spark persistence
+test injects a failure after DB commit but before checkpoint completion, then resumes twice
+and verifies one logical observation. Synthetic data stays in disposable test schemas and
+temporary files, never production Kafka. Original Spark parsing, validation, watermark,
+deduplication and restart regression checks also passed on the final image.
+Ruff, Compose configuration and diff checks pass.
+
+**Guarantees:** At-least-once projection with idempotent relational state; no claim of
+atomic or exactly-once end-to-end delivery. Parquet and PostgreSQL can temporarily differ.
+Preserve volumes, Parquet metadata and all checkpoints; watermark exclusions and disk loss
+remain documented limitations. See README for bounded/continuous operation and recovery.
+
+**Commit reference:** This status is included in `feat: persist validated streaming observations`;
+resolve its hash with `git log -1 --format=%H --grep='^feat: persist validated streaming observations$'`.
+A literal self-hash cannot be embedded without changing that hash.
+
+**Next step:** Stop here; await the user's Milestone 10 scope. Do not reset existing history
+or checkpoints. No duplicate collector or continuous Spark process is intentionally left running.

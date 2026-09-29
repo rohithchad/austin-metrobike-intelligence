@@ -81,6 +81,20 @@ Late events may be dropped by Spark and reported in progress metrics. The indepe
 collector remains the durable raw history. Sink output and checkpoints live together in
 the `spark-state` Docker volume and must be preserved across restarts.
 
+## Fault-tolerant serving persistence
+
+The accepted Parquet archive is a durable handoff to a second Structured Streaming query.
+Its independent file-source checkpoint feeds PostgreSQL `foreachBatch` transactions.
+Observation upserts use station/source-time uniqueness plus unique event UUIDs; atomic
+receipts retain Kafka provenance. PostgreSQL failures stop this writer without discarding
+Parquet history or advancing the failed batch checkpoint. Recovery replays safely even
+if the database committed just before the process failed. Cross-store visibility is
+eventually consistent, not an atomic end-to-end exactly-once transaction.
+
+Migration 002 preserves all existing rows and permits genuinely unavailable station
+metadata/raw snapshot references to be NULL for v1 Kafka observations. It never invents
+metadata. The original collector remains the source of full raw GBFS documents.
+
 ## Repository layout
 
 ```

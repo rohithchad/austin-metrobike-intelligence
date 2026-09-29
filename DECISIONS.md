@@ -108,3 +108,17 @@ and output files, and run one owner of those checkpoints. Source data loss fails
 
 Connector reference: https://spark.apache.org/docs/3.5.6/structured-streaming-kafka-integration.html
 (same 3.5 connector family; the deployed artifact and runtime are both pinned to 3.5.3).
+
+## ADR-013: Parquet-first handoff and transactional idempotent PostgreSQL projection
+
+Keep the tested native Parquet sink and checkpoints unchanged. Tail committed accepted
+files with a separate checkpointed query and one PostgreSQL transaction per microbatch.
+Database uniqueness, not a batch ID alone, handles replays across checkpoints. Preserve
+first-written station/time values and raw provenance; record event receipts atomically.
+Unknown metadata stays NULL rather than blocking new station IDs or fabricating data.
+This favors recoverability and independent archive progress over simultaneous visibility.
+Database errors fail the query and require restart; no failed batch is acknowledged.
+
+Spark documents `foreachBatch` as at-least-once by default. We test the commit/checkpoint
+failure window and claim idempotent logical persistence, not end-to-end exactly-once:
+https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html#using-foreach-and-foreachbatch

@@ -34,6 +34,9 @@ def migration_files() -> Iterator[Path]:
 
 def run_migrations(connection: psycopg.Connection[tuple[object, ...]]) -> list[str]:
     """Apply each unapplied migration in its own transaction."""
+    files = list(migration_files())
+    if not files:
+        raise RuntimeError(f"No migrations found in {MIGRATIONS_DIRECTORY}")
     with connection.transaction():
         connection.execute(
             """
@@ -47,7 +50,7 @@ def run_migrations(connection: psycopg.Connection[tuple[object, ...]]) -> list[s
         row[0] for row in connection.execute("SELECT version FROM schema_migrations").fetchall()
     }
     completed: list[str] = []
-    for path in migration_files():
+    for path in files:
         if path.name in applied:
             continue
         with connection.transaction():

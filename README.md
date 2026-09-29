@@ -186,6 +186,67 @@ state-operator progress metrics. This is bounded deduplication, not a permanent 
 guarantee. Invalid records are routed before watermarking. Each sink commits independently;
 checkpoint recovery reconciles each on restart. Progress JSON is printed for bounded runs.
 
+## Streaming persistence (Milestone 9)
+
+The existing Spark processor commits validated history to Parquet first. The separate
+`spark-persist` Structured Streaming job tails those committed files and transactionally
+upserts PostgreSQL. It uses `postgres:5432` and libpq `PG*` environment variables; the
+password comes from the ignored `.env`. Apply migrations before starting this writer:
+
+```sh
+docker compose --profile database build migrate
+docker compose --profile database run --rm migrate
+docker compose --profile streaming --profile processing build spark spark-persist
+# First run the bounded Spark catch-up command above to initialize accepted Parquet.
+docker compose --profile streaming --profile processing run --rm --no-deps spark-persist \
+  /app/src/metrobike_intelligence/streaming/persistence_job.py --available-now
+```
+
+Repeat the bounded commands sequentially on smaller machines. For continuous operation,
+after the archive exists, run `docker compose --profile streaming --profile processing
+up -d spark spark-persist`. Allow at least 7 GB for Docker when running both Spark drivers,
+Kafka and PostgreSQL. Each driver has a 1 GB heap, 2 CPU limit and 2 GB container limit.
+Stop both with `docker compose stop spark spark-persist`. Run only one instance of each
+job; stop the services before using their bounded commands. The collector remains separate.
+
+PostgreSQL persistence uses one transaction per microbatch and a separate durable checkpoint
+at `/state/checkpoints/postgres-v1`. Statement/connect timeouts bound database operations.
+An error rolls back the batch and terminates the query without advancing its checkpoint;
+restore database availability and rerun the same command to retry. The writer iterates rows
+instead of collecting all history into driver memory, with at most 20 Parquet files per batch.
+
+`station_availability` retains its unique `(station_id, source_reported_at)` key and gains
+a unique UUID event ID. Upserts preserve the first stored observation and existing raw
+snapshot links. `streaming_event_receipts` records first-seen Kafka coordinates and raw
+event payloads atomically with the observation. Replays at another Kafka offset do not add
+another logical observation. A reused UUID for a different station/time fails the batch.
+The v1 event lacks station metadata and raw GBFS documents: newly seen stations are ID-only
+rows with NULL metadata; snapshot links remain NULL until separately enriched. No values
+are fabricated. Existing imported metadata and raw observations are preserved.
+
+Guarantees: **at-least-once database delivery with idempotent logical observations**, not
+exactly-once end-to-end. A crash after DB commit but before checkpoint completion can replay
+a batch safely. PostgreSQL can lag Parquet; there is no atomic cross-store transaction.
+Native Parquet sink logs/checkpoints prevent re-appending committed microbatches during
+ordinary recovery, but arbitrary replay with new checkpoints or outside the watermark
+horizon is not a permanent Parquet uniqueness guarantee. Analytical consumers should use
+station/time identity when combining replayed archives. Late events excluded by the Spark
+watermark are not promised database delivery; original history remains in the collector.
+Preserve `spark-state`, its `_spark_metadata`, all checkpoints, and `postgres-data`.
+Ordinary restarts retain them; `docker compose down -v` does not. Named volumes are not
+backups or replication, and a single broker/database does not protect against disk loss.
+
+Recovery test (synthetic fixtures confined to a temporary archive and disposable DB schema):
+
+```sh
+docker compose --profile streaming --profile processing run --rm --no-deps spark-persist \
+  /app/spark_persistence_checks.py
+```
+
+This injects failure after a real DB commit, resumes the same Spark checkpoint twice,
+and asserts one logical row. Host integration tests also cover transaction rollback,
+alternate IDs for the same observation, repeated delivery and metadata preservation.
+
 ## Session convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

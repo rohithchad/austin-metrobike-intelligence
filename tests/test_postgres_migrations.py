@@ -5,6 +5,12 @@ import pytest
 from metrobike_intelligence.storage.postgres import connect, migration_files, run_migrations
 
 
+def test_missing_migrations_fail_loudly(monkeypatch, tmp_path):
+    monkeypatch.setattr("metrobike_intelligence.storage.postgres.MIGRATIONS_DIRECTORY", tmp_path)
+    with pytest.raises(RuntimeError, match="No migrations found"):
+        run_migrations(None)
+
+
 def test_initial_migration_defines_required_domains() -> None:
     migration = next(migration_files()).read_text()
     for table in (
