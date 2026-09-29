@@ -12,6 +12,15 @@
 5. FastAPI exposes validated read endpoints for station state and forecasts.
 6. Streamlit uses those API endpoints for maps, availability views, and operational trends.
 
+## GBFS source integration
+
+The collector starts at `https://austin.publicbikesystem.net/customer/gbfs/v3.0/gbfs.json`
+and uses its advertised `station_information` and `station_status` URLs rather than
+embedding either URL in application logic. The live source was verified on 2026-09-29 as
+GBFS 3.0; its discovery and station feeds advertise a 30-second TTL. `AustinGBFSClient`
+returns a `StationSnapshot` with `poll_after_seconds` equal to the most restrictive
+published TTL, which is the lower bound for a future scheduler's collection cadence.
+
 ## Repository layout
 
 ```

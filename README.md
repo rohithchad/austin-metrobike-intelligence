@@ -9,6 +9,12 @@ Milestone 1 establishes the project structure and developer tooling only. It doe
 collect data, run Kafka/Spark jobs, train a model, or expose product endpoints beyond a
 minimal API health check.
 
+Milestone 2 adds a reusable client for Austin's live GBFS 3.0 discovery, station
+information, and station status feeds. It normalizes the published multilingual station
+metadata, capacities, availability counts, and timestamps. The client returns the
+publisher's TTL as `poll_after_seconds`; callers must wait at least that long before the
+next snapshot rather than using a hard-coded polling interval.
+
 ## Planned system
 
 ```

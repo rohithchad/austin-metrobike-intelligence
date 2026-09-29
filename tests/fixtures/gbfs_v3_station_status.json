@@ -1,0 +1,20 @@
+{
+  "last_updated": "2026-09-29T08:28:21Z",
+  "ttl": 30,
+  "version": "3.0",
+  "data": {
+    "stations": [{
+      "station_id": "1",
+      "num_vehicles_available": 3,
+      "num_vehicles_disabled": 1,
+      "num_docks_available": 11,
+      "num_docks_disabled": 0,
+      "last_reported": "2026-09-29T08:27:11.535Z",
+      "is_installed": true,
+      "is_renting": true,
+      "is_returning": true,
+      "vehicle_docks_available": [{"vehicle_type_ids": ["EFIT", "BOOST", "FIT"], "count": 11}],
+      "vehicle_types_available": [{"vehicle_type_id": "FIT", "count": 0}, {"vehicle_type_id": "EFIT", "count": 3}]
+    }]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "last_updated": "2026-09-29T08:28:20Z",
+  "ttl": 30,
+  "version": "3.0",
+  "data": {
+    "stations": [{
+      "vehicle_types_capacity": [],
+      "vehicle_docks_capacity": [{"vehicle_type_ids": ["ASTRO", "FIT"], "count": 15}],
+      "station_id": "1",
+      "external_id": "ad4bd5d4-b824-11ef-86f9-0224060a328f",
+      "name": [{"text": "E 10th/Red River", "language": "en"}, {"text": "E 10th/Red River", "language": "es"}],
+      "lat": 30.270155,
+      "lon": -97.735364,
+      "address": "E 10th/Red River",
+      "capacity": 15,
+      "is_charging_station": false,
+      "rental_methods": ["key", "transitcard", "creditcard", "phone"],
+      "is_virtual_station": false,
+      "short_name": [{"text": "1", "language": "en"}],
+      "rental_uris": {}
+    }]
+  }
+}

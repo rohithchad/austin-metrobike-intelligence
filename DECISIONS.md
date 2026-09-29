@@ -36,3 +36,13 @@ tabular features. Model files are runtime artifacts, never source-controlled ass
 multi-platform images.
 
 **Why:** this works well on an Intel Mac and keeps the early development loop simple.
+
+## ADR-006: Normalize against the live GBFS 3.0 schema
+
+**Decision:** parse the live Austin feed's documented-at-runtime structure into typed
+dataclasses and retain the published TTL alongside every snapshot.
+
+**Why:** Austin's current GBFS 3.0 feeds use RFC 3339 timestamps, multilingual name
+arrays, boolean operating flags, vehicle dock capacities, and vehicle-type counts. The
+client discovers URLs every retrieval, bounds requests with timeouts/retries/backoff, and
+requires future collectors to honor the source cadence.
