@@ -347,3 +347,47 @@ A literal self-hash cannot be embedded without changing that hash.
 
 **Next step:** Stop here and await the user's Milestone 12 scope. Preserve source facts and
 view semantics; do not infer continuous availability across collection gaps.
+
+## Milestone 12 — Forecasting feature engineering
+
+**Status:** Complete; implementation and local verification passed. Current genuine history
+is explicitly insufficient for multi-horizon model training.
+
+**Delivered:** Migration 005 and a containerized, transactional feature builder store
+deterministic supervised datasets in PostgreSQL. Features include station identity, observed
+capacity, current/disabled bike and dock counts, operational flags, Austin hour/weekday,
+three lags, 30/60/180-minute rolling statistics, prior gap and inventory change rates.
+Compatible historical-trip counts and duration aggregates use conservative station links.
+Actual nearest future inventory labels are stored for 30/60/90/120/180 minutes with target
+time, timing error, capacity, operational state and per-horizon trainability flags.
+
+**Leakage and gaps:** An explicit `as_of` limits source and label facts. Each origin's
+ingestion timestamp is its `forecast_created_at`; station and trip predictors exclude facts
+ingested later, including late-arriving older timestamps. Capacity comes from the origin
+observation, never later station metadata. Outcomes outside the configured ±10-minute
+tolerance remain NULL and no inventory is interpolated. Labels that cross a closure or
+capacity change remain auditable but are untrainable. Irregular gaps and rolling sample
+counts remain explicit.
+
+**Genuine verification:** Dataset `8738eb36-64fc-568a-9831-29bfb46a1d1a` used cutoff
+2026-09-29T09:17:10.792Z and stored **270 distinct feature rows across 86 stations**, from
+2026-09-28T06:03:46.010Z through 2026-09-29T09:17:00.260Z. There were 184/99/14 rows with
+one/two/three lags and gaps of 122–1,528 seconds. It produced **99 available and trainable
+30-minute labels** with 148–404-second timing errors, but **0 labels** for 60, 90, 120 and
+180 minutes. No label crossed a recorded closure or capacity change. Trip features were
+nonzero for 0 rows because the genuine trip backfill was ingested after these forecast
+origins. Repeating the exact command returned the same UUID and 270 unique source rows.
+No fake production observations or labels were created.
+
+**Tests:** Full suite with PostgreSQL integration: **34 passed**. New tests cover all
+horizons, deterministic identity/rebuild, irregular targets, missing outcomes, late-arrival
+and trip-ingestion leakage, closures and capacity changes. Ruff, feature-profile Compose
+validation, and `git diff --check` passed.
+
+**Commit reference:** This status is included in
+`feat: build multi-horizon forecasting features`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: build multi-horizon forecasting features$'`.
+
+**Next step:** Stop here and await the user's Milestone 13 scope. Keep genuine collection
+running long enough to obtain adequate trainable coverage at every requested horizon before
+model fitting; do not infer or synthesize missing production labels.

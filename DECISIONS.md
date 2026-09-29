@@ -152,3 +152,18 @@ missing collection. Publish that ambiguity as `unobserved_or_unchanged`. Rank co
 hour buckets by observed samples only and require consumers to consider sample size.
 Trip utilization counts use conservative station matches and never create inventory labels.
 Add supporting indexes while allowing PostgreSQL to prefer scans for small local datasets.
+
+## ADR-016: Point-in-time-correct features with observed future labels
+
+Materialize versioned forecasting datasets in PostgreSQL at an explicit `as_of` cutoff.
+Use each availability row's ingestion timestamp as `forecast_created_at`; predictors may
+use only observations and trip facts already ingested by that instant. Derive capacity from
+the origin observation rather than later station metadata. This makes late source events
+and later historical backfills unable to alter an earlier feature vector.
+
+Create 30/60/90/120/180-minute labels from the closest genuine future observation within
+a configurable bounded tolerance, preserving its time and error. Do not interpolate sparse
+inventory, forward-fill change events, or derive inventory from trips. Retain but mark
+untrainable any horizon crossing a closure or capacity change. Record missing labels and
+coverage honestly; implementation readiness is not evidence that current genuine history
+is sufficient to fit a model.

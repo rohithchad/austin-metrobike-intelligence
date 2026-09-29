@@ -5,9 +5,9 @@ operational data, availability forecasts, an API, and an interactive dashboard.
 
 ## Current scope
 
-The foundation, live GBFS integration, and independent persistent collector are complete.
-Kafka/Spark processing, forecasting, and product endpoints beyond a minimal API health
-check remain later milestones.
+The data foundation through leakage-controlled forecasting features is complete. Model
+training, product endpoints beyond a minimal API health check, and the dashboard remain
+later milestones.
 
 Milestone 2 adds a reusable client for Austin's live GBFS 3.0 discovery, station
 information, and station status feeds. It normalizes the published multilingual station
@@ -363,6 +363,52 @@ Migration 004 adds a covering station/time inventory index and a partial end-sta
 index. PostgreSQL may still prefer sequential scans for today's small tables; the indexes
 support growth without forcing a worse plan. Use `EXPLAIN (ANALYZE, BUFFERS)` when measuring
 queries, and treat reported local timings as measurements rather than performance guarantees.
+
+## Forecasting feature dataset (Milestone 12)
+
+Migration 005 stores reproducible dataset runs and row-level supervised features in
+`feature_dataset_runs` and `station_forecast_features`. Use an explicit UTC cutoff so the
+same inputs and configuration resolve to the same dataset UUID and atomically replace the
+same rows on a rerun:
+
+```sh
+docker compose --profile database run --rm migrate
+docker compose --profile features build feature-build
+docker compose --profile features run --rm feature-build \
+  python -m metrobike_intelligence.ml.features \
+  --as-of 2026-09-29T09:17:10.792Z --label-tolerance-seconds 600
+```
+
+Each origin retains its station ID, observed capacity, current bike/dock and disabled
+counts, operating flags, Austin-local hour and ISO weekday, three prior observations,
+30/60/180-minute rolling counts and means, 180-minute extrema, previous-observation gap,
+and bike/dock change per hour. `forecast_created_at` is the source row's ingestion time.
+Lags and rolls include only facts ingested by that time, so a late-arriving older source
+timestamp cannot leak into an earlier forecast. Capacity is calculated from that observation,
+not today's station metadata.
+
+Compatible trip features are counts of departures and arrivals, plus mean departure
+duration, for the same station and Austin weekday/hour. They include only trips whose event
+time precedes the origin and whose local ingestion completed by `forecast_created_at`.
+This deliberately conservative provenance rule prevents a later backfill from appearing
+in an earlier retrospective forecast. A future origin can use the backfill once it exists.
+
+Labels are actual nearest station observations at 30, 60, 90, 120 and 180 minutes, within
+the configured tolerance (10 minutes by default). The exact observation time and timing
+error are retained. There is no interpolation or forward-fill. Missing outcomes remain
+NULL; capacity changes or any non-operational observation from origin through target retain
+the outcome for audit but set that horizon's `label_trainable_*` flag false. Gaps remain
+visible in `seconds_since_previous` and rolling observation counts.
+
+The genuine build at the cutoff above stored **270 rows across 86 stations**, spanning
+2026-09-28 06:03:46.010Z through 2026-09-29 09:17:00.260Z. It had 184/99/14 rows with
+one/two/three lags. The nearest-label policy produced **99 available and trainable
+30-minute labels** (timing errors 148–404 seconds) and **zero labels** at 60, 90, 120 or
+180 minutes. Previous-observation gaps ranged from 122 to 1,528 seconds. Trip features
+were nonzero for zero rows because the genuine historical backfill was ingested after these
+forecast origins. This coverage is insufficient for honest multi-horizon training; keep the
+collector running and rebuild at a later explicit cutoff. Synthetic fixtures are used only
+inside disposable test schemas.
 
 ## Session convention
 

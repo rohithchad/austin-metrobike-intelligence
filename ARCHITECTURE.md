@@ -129,6 +129,24 @@ models because the current genuine trip and inventory time ranges do not overlap
 and partial indexes support latest-state, station-time, and matched end-station access paths;
 the PostgreSQL planner remains free to scan small local tables.
 
+## Forecasting feature layer
+
+Versioned PostgreSQL feature datasets are materialized at an explicit UTC `as_of` cutoff.
+The dataset identity combines the feature version, cutoff, label tolerance and maximum
+eligible source timestamp, so an identical rebuild replaces rather than duplicates rows.
+Each origin records both the GBFS event time and its ingestion-based forecast creation time.
+All current, lagged, rolling, rate and trip-derived predictors are restricted to information
+ingested by that creation time. Current observed inventory supplies capacity; later station
+metadata is not joined into retrospective features.
+
+Supervision uses nearest genuine future inventory observations at 30, 60, 90, 120 and
+180 minutes within an explicit tolerance. It never interpolates, forward-fills, or converts
+trips into inventory. Labels outside tolerance are unavailable. Capacity changes, closures,
+and non-operational endpoints are recorded and excluded through per-horizon trainability
+flags. Irregular collection remains explicit through label timing errors, gap durations and
+rolling sample counts. The stored feature table is a reproducible training boundary, while
+genuine coverage metrics decide whether a horizon has enough evidence to train.
+
 ## Repository layout
 
 ```

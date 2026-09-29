@@ -24,6 +24,8 @@ def test_initial_migration_defines_required_domains() -> None:
         "quality_metrics",
         "model_versions",
         "forecasts",
+        "feature_dataset_runs",
+        "station_forecast_features",
     ):
         assert f"CREATE TABLE {table}" in migrations
 
@@ -49,5 +51,7 @@ def test_migrations_connect_and_are_idempotent() -> None:
             "historical_trip_ingestion_state",
             "historical_trip_rejections",
             "forecasts",
+            "feature_dataset_runs",
+            "station_forecast_features",
             "schema_migrations",
         } <= tables
