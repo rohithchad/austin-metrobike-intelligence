@@ -323,6 +323,11 @@ def test_dashboard_rerenders_when_map_selection_changes() -> None:
     assert 'st.session_state["selected_station_id"]' in source
     assert 'key=f"show_recommendation_{station_id}"' in source
     assert 'key=f"deselect_station_{station[\'station_id\']}"' in source
+    assert 'f"#{item[\'rank\']} · {item[\'name\']}"' in source
+    assert 'f"📍 #{item[\'rank\']}' not in source
+    assert "Double-click an empty area of the map" in source
+    assert 'key="station_explorer_label"' in source
+    assert 'st.session_state["station_explorer_label"] = selected_label' in source
 
 
 def test_mock_payload_is_serializable_for_documented_contract() -> None:

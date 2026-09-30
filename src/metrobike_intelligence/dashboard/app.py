@@ -195,7 +195,10 @@ def render() -> None:
     with recommendation_column:
         if selected_location is None:
             st.markdown("### Best at your arrival")
-            st.info("Select a starting location on the map to see nearby recommendations.")
+            st.info(
+                "Double-click an empty area of the map to set your starting location and "
+                "see nearby recommendations."
+            )
         else:
             latitude, longitude = selected_location
             try:
@@ -220,7 +223,13 @@ def render() -> None:
                     st.rerun()
 
     st.divider()
-    _station_explorer(map_stations, api_base_url, mode, horizon)
+    _station_explorer(
+        map_stations,
+        api_base_url,
+        mode,
+        horizon,
+        selected_station_id=selected_station_id,
+    )
 
 
 def _monitoring_page(api_base_url: str) -> None:
@@ -572,7 +581,7 @@ def _recommendations(
     st.markdown("### Best at your arrival")
     level, message = recommendation_status_message(payload)
     if level == "success":
-        st.success(message)
+        st.caption(message)
     else:
         st.warning(message)
     recommendations = payload.get("recommendations", [])
@@ -589,30 +598,26 @@ def _recommendations(
     for item in recommendations[:3]:
         station_id = str(item["station_id"])
         source = _source_badge(str(item.get("forecast_source")))
-        with st.container(border=True):
-            if st.button(
-                f"📍 #{item['rank']} · {item['name']}",
-                key=f"show_recommendation_{station_id}",
-                width="stretch",
-                type="primary" if station_id == selected_station_id else "secondary",
-            ):
-                return station_id
-            st.markdown(
-                f"""
-                <div class="recommendation-details">
-                <div class="recommendation-main">
-                  {item["distance_meters"]} m · ~{item["estimated_walk_minutes"]} min walk
-                </div>
-                <div>{item["predicted_inventory_at_arrival"]:.1f} {noun} at arrival ·
-                risk {item["risk"]:.0%}</div>
-                <div class="source-badge">{source}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            with st.expander("Why this rank"):
-                for explanation in item.get("explanations", []):
-                    st.write(f"• {explanation}")
+        if st.button(
+            f"#{item['rank']} · {item['name']}",
+            key=f"show_recommendation_{station_id}",
+            width="stretch",
+            type="primary" if station_id == selected_station_id else "secondary",
+        ):
+            return station_id
+        st.markdown(
+            f"""
+            <div class="recommendation-summary">
+              <strong>{item["distance_meters"]} m · ~{item["estimated_walk_minutes"]} min</strong>
+              <span>{item["predicted_inventory_at_arrival"]:.1f} {noun} ·
+              risk {item["risk"]:.0%} · {source}</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        with st.expander("Why this rank"):
+            for explanation in item.get("explanations", []):
+                st.write(f"• {explanation}")
     return None
 
 
@@ -647,6 +652,8 @@ def _station_explorer(
     api_base_url: str,
     mode: str,
     horizon: int,
+    *,
+    selected_station_id: str | None,
 ) -> None:
     st.markdown("### Station details")
     sorted_stations = sorted(
@@ -657,7 +664,26 @@ def _station_explorer(
         f"{item.get('name') or 'Unnamed station'} · {item['station_id']}": item
         for item in sorted_stations
     }
-    label = st.selectbox("Inspect a station", tuple(station_by_label))
+    selected_label = next(
+        (
+            label
+            for label, station in station_by_label.items()
+            if str(station["station_id"]) == selected_station_id
+        ),
+        None,
+    )
+    if (
+        selected_label is not None
+        and st.session_state.get("station_explorer_synced_id") != selected_station_id
+    ):
+        st.session_state["station_explorer_label"] = selected_label
+        st.session_state["station_explorer_synced_id"] = selected_station_id
+    st.caption("Follows the selected map station; use the dropdown to inspect any other station.")
+    label = st.selectbox(
+        "Inspect a station",
+        tuple(station_by_label),
+        key="station_explorer_label",
+    )
     station = station_by_label[label]
     forecast = station.get("forecast")
     columns = st.columns(5)
@@ -787,10 +813,9 @@ def _inject_styles() -> None:
                   color:#425466; font-size:.83rem; }
         .legend span { display:flex; align-items:center; gap:.35rem; }
         .legend i { width:11px; height:11px; display:inline-block; border-radius:50%; }
-        .recommendation-details { padding:.2rem .2rem .1rem; }
-        .recommendation-main { font-weight:650; color:#243548; }
-        .source-badge { display:inline-block; margin-top:.45rem; padding:.2rem .5rem;
-                        border-radius:4px; background:#eef1f4; color:#455468; font-size:.75rem; }
+        .recommendation-summary { display:flex; justify-content:space-between; gap:.75rem;
+                                  margin:.2rem .15rem .25rem; color:#334155; font-size:.82rem; }
+        .recommendation-summary span { color:#64748b; text-align:right; }
         </style>
         """,
         unsafe_allow_html=True,

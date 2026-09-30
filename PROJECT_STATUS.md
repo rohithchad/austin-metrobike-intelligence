@@ -1185,3 +1185,27 @@ workspace showed current collector, Kafka, Spark, PostgreSQL, model, and pipelin
 **Commit reference:** This status is included in `feat: refine interactive station experience`;
 resolve its immutable hash with
 `git log -1 --format=%H --grep='^feat: refine interactive station experience$'`.
+
+## Post-Milestone 20 — Compact recommendations and synchronized station details
+
+**Status:** Complete. Recommendation controls no longer prefix station addresses with a pin
+icon. The top-three list uses a compact one-line summary for distance, walking time,
+arrival inventory, risk, and estimate source, allowing all three recommendations to align
+within the map's vertical footprint at the tested desktop size. With no starting location,
+the rider prompt now explicitly says to double-click an empty area of the map.
+
+**Station details synchronization:** Selecting a station from the map or recommendation list
+now updates the lower `Station details` dropdown to that same GBFS station. The dropdown is
+still interactive, so riders can manually inspect any other station without changing the map
+selection.
+
+**Verification:** The dashboard-focused suite passed **13 tests**. The full PostgreSQL-backed
+suite passed **82 tests** with the one existing Starlette/httpx deprecation warning; Ruff and
+diff checks passed. In the rebuilt live dashboard, choosing the `UT Tower` start rendered all
+three compact recommendations beside the map with no address pin icons. Selecting
+`#2 · W 22nd/Pearl` highlighted its marker and synchronized the lower dropdown to
+`W 22nd/Pearl · 100` while leaving the dropdown enabled.
+
+**Commit reference:** This status is included in `fix: refine recommendation layout and station details`;
+resolve its immutable hash with
+`git log -1 --format=%H --grep='^fix: refine recommendation layout and station details$'`.
