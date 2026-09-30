@@ -19,7 +19,13 @@ class DoubleClickStartSelector(MacroElement):
                     zoomBeforeDoubleClick = map.getZoom();
                 }
             }, true);
-            map.on("dblclick", function (event) {
+            let lastSelectionAt = 0;
+            const selectStart = function (event) {
+                const selectedAt = Date.now();
+                if (selectedAt - lastSelectionAt < 100) {
+                    return;
+                }
+                lastSelectionAt = selectedAt;
                 map.setZoom(zoomBeforeDoubleClick, {animate: false});
                 const selected = {
                     last_clicked: {
@@ -34,7 +40,27 @@ class DoubleClickStartSelector(MacroElement):
                 if (window.Streamlit) {
                     window.Streamlit.setComponentValue(selected);
                 }
-            });
+            };
+            map.on("dblclick", selectStart);
+            const mapContainer = map.getContainer();
+            let firstClick = null;
+            mapContainer.addEventListener("click", function (event) {
+                const clickedAt = Date.now();
+                const point = map.mouseEventToContainerPoint(event);
+                if (
+                    firstClick &&
+                    clickedAt - firstClick.clickedAt <= 800 &&
+                    point.distanceTo(firstClick.point) <= 24
+                ) {
+                    firstClick = null;
+                    selectStart({latlng: map.mouseEventToLatLng(event)});
+                    return;
+                }
+                firstClick = {clickedAt: clickedAt, point: point};
+            }, true);
+            mapContainer.addEventListener("dblclick", function (event) {
+                selectStart({latlng: map.mouseEventToLatLng(event)});
+            }, true);
         }, 0);
         {% endmacro %}
         """

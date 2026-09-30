@@ -160,8 +160,11 @@ def render() -> None:
             allow_selection=location_method == "Click the map",
         )
         if location_method == "Click the map" and clicked_location is not None:
+            previous_location = st.session_state.get("map_start_location")
             selected_location = clicked_location
             st.session_state["map_start_location"] = clicked_location
+            if clicked_location != previous_location:
+                st.rerun()
         _legend(mode)
     with recommendation_column:
         if selected_location is None:

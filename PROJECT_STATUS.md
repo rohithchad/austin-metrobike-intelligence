@@ -1133,3 +1133,25 @@ remained `1 km / 1 mi` throughout the selection.
 **Commit reference:** This status is included in `fix: require double-click for map origin`;
 resolve its immutable hash with
 `git log -1 --format=%H --grep='^fix: require double-click for map origin$'`.
+
+## Post-Milestone 20 — Reliable two-click origin selection
+
+**Status:** Complete. The embedded map now recognizes two clicks at the same location within
+800 milliseconds, with up to 24 pixels of pointer movement. This preserves the intentional
+two-click requirement while avoiding dependence on a browser-native `dblclick` event that
+could be lost when the iframe or a station circle received focus.
+
+**Immediate visual feedback:** When the selected coordinate changes, the dashboard stores it
+and triggers one guarded Streamlit rerun. The sidebar coordinate, red pin, and recommendations
+therefore render after the first two-click gesture instead of lagging until another map
+interaction. Repeated component state with the same coordinate does not cause a rerun loop.
+
+**Verification:** The dashboard suite passed **12 tests**, and the PostgreSQL-backed full
+suite passed **81 tests** with the one existing Starlette/httpx deprecation warning. In a
+clean live browser session, two ordinary clicks 180 milliseconds apart directly on a station circle selected
+`30.27597, -97.74739`; the sidebar immediately displayed that coordinate, the red pin appeared,
+and three genuine recommendations rendered. The map retained its `1 km / 1 mi` scale.
+
+**Commit reference:** This status is included in `fix: make map origin selection immediate`;
+resolve its immutable hash with
+`git log -1 --format=%H --grep='^fix: make map origin selection immediate$'`.

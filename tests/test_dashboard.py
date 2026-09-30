@@ -267,9 +267,24 @@ def test_map_selector_reserves_double_click_for_start_location() -> None:
     assert 'map.off("click")' in rendered
     assert 'document.addEventListener("click"' in rendered
     assert "map.getContainer().contains(event.target)" in rendered
-    assert 'map.on("dblclick"' in rendered
+    assert 'map.on("dblclick", selectStart)' in rendered
+    assert 'mapContainer.addEventListener("click"' in rendered
+    assert "clickedAt - firstClick.clickedAt <= 800" in rendered
+    assert "point.distanceTo(firstClick.point) <= 24" in rendered
+    assert 'mapContainer.addEventListener("dblclick"' in rendered
+    assert "map.mouseEventToLatLng(event)" in rendered
+    assert "selectedAt - lastSelectionAt < 100" in rendered
     assert "map.setZoom(zoomBeforeDoubleClick, {animate: false})" in rendered
     assert "window.Streamlit.setComponentValue(selected)" in rendered
+
+
+def test_dashboard_rerenders_when_map_selection_changes() -> None:
+    source = (Path(__file__).parents[1] / "src/metrobike_intelligence/dashboard/app.py").read_text()
+
+    assert 'previous_location = st.session_state.get("map_start_location")' in source
+    assert "if clicked_location != previous_location:" in source
+    assert 'st.session_state["map_start_location"] = clicked_location' in source
+    assert "st.rerun()" in source
 
 
 def test_mock_payload_is_serializable_for_documented_contract() -> None:
