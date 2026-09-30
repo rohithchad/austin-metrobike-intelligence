@@ -5,10 +5,10 @@ operational data, availability forecasts, an API, and an interactive dashboard.
 
 ## Current scope
 
-The data foundation through leakage-controlled XGBoost training and inference tooling is
-complete. Genuine history is not yet sufficient to train a production XGBoost model;
-product endpoints beyond a minimal API health check and the dashboard remain later
-milestones.
+The genuine-data platform, typed FastAPI boundary, and consumer-facing Streamlit dashboard
+are complete through Milestone 17. Genuine history is not yet sufficient to train a
+production XGBoost model, so the product truthfully exposes persistence baselines and
+suppresses recommendations when station inventory is stale.
 
 Milestone 2 adds a reusable client for Austin's live GBFS 3.0 discovery, station
 information, and station status feeds. It normalizes the published multilingual station
@@ -40,7 +40,8 @@ Streamlit provides an operator-friendly view.
 
 1. Use Python 3.11–3.13 and create an isolated environment.
 2. Install development dependencies: `python -m pip install -e ".[dev]"`.
-   Later pipeline milestones use `python -m pip install -e ".[pipeline,dev]"`.
+   Pipeline work uses `python -m pip install -e ".[pipeline,dev]"`; dashboard-only host
+   work can use `python -m pip install -e ".[dashboard,dev]"`.
 3. Copy `.env.example` to `.env` and change local values as needed.
 4. Run tests: `python -m pytest`.
 5. Start local infrastructure when Docker Desktop is running: `docker compose up -d`.
@@ -619,6 +620,39 @@ Missing station IDs return 404, invalid parameters return 422, and unavailable P
 returns a sanitized 503. Metadata-only stations and stations without forecasts return typed
 empty/nullable fields. Stale inventory remains visible as stale and produces no recommendation;
 the API never replaces missing facts with fake inventory, forecasts or metrics.
+
+## Streamlit consumer dashboard
+
+Start the PostgreSQL-backed API and dashboard together through their optional profiles:
+
+```sh
+docker compose --profile api --profile dashboard up -d --build api dashboard
+docker compose --profile api --profile dashboard ps api dashboard
+docker compose logs --tail=50 --no-color dashboard
+```
+
+Open `http://localhost:${STREAMLIT_SERVER_PORT:-8501}`. Inside Compose, Streamlit calls
+FastAPI at `http://api:8000`; it never connects directly to PostgreSQL. The dashboard uses
+actual API station coordinates on an Austin map centered near UT Austin. Pickup and return
+modes, preset or custom starting coordinates, and 30/60/90/120/180-minute selectors drive
+the displayed inventory and station colors.
+
+Markers and station details keep observed bikes/docks separate from the selected-horizon
+estimate. Estimate labels are exactly `XGBoost`, `Baseline`, or `Observed only`; missing
+model output is never relabeled. Arrival-aware recommendations show at most three eligible
+stations with estimated distance, walking minutes, arrival inventory, risk and ranking
+explanations. Closed, stale, unavailable, unsupported and empty result states remain visible.
+The current genuine database is stale, so the verified render correctly shows stations for
+context while suppressing unsafe recommendations.
+
+![Genuine Milestone 17 dashboard render](docs/images/milestone-17-dashboard.png)
+
+The dashboard container is limited to 1 CPU and 1 GB, restarts unless stopped, and exposes
+`/_stcore/health`. Stop only the presentation services without deleting data using:
+
+```sh
+docker compose stop dashboard api
+```
 
 ## Session convention
 

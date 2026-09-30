@@ -260,3 +260,23 @@ Run the API as an optional Compose profile with a 512 MB / 0.5 CPU local limit,
 `restart: unless-stopped`, a database-dependent health check and `postgres:5432` in its
 container connection URL. Keep interactive OpenAPI documentation enabled at `/docs` and
 the machine-readable contract at `/openapi.json`.
+
+## ADR-022: Keep the consumer UI behind FastAPI with explicit estimate lineage
+
+Run Streamlit as an optional, independently restartable Compose service with a 1 GB / 1 CPU
+local limit. It calls `api:8000` on the Compose network and receives no PostgreSQL password.
+This preserves one validated serving boundary and keeps browser presentation concerns out of
+the repository layer. Cache reads briefly for responsiveness, but expose manual refresh and
+retain source timestamps so caching cannot make old inventory appear current.
+
+Center the first map view near UT Austin and plot only genuine API coordinates. Preserve
+observed inventory beside, rather than replacing it with, selected-horizon estimates. Label
+every estimate as XGBoost, persistence baseline or observed-only; never synthesize a learned
+forecast when Milestone 14's model gate is unmet. Grey stale/unavailable/closed stations and
+allow the recommendation API to suppress unsafe rankings. Map horizon selection and
+arrival-time recommendation horizons are intentionally distinct and explained in the UI.
+
+Use deterministic presentation transforms and an HTTP-client boundary for unit tests.
+Capture genuine screenshots only from the running Compose application, retaining stale and
+empty states when those are the true production records rather than staging fake data for a
+more attractive image.

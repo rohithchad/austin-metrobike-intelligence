@@ -283,6 +283,9 @@ def test_forecasts_recommendations_metrics_and_pipeline_endpoints(api_client) ->
     assert no_forecast.status_code == 200
     assert no_forecast.json() == {"total": 0, "limit": 100, "offset": 0, "items": []}
     assert client.get("/forecasts", params={"station_id": "missing"}).status_code == 404
+    valid_horizon = client.get("/forecasts", params={"horizon_minutes": 30})
+    assert valid_horizon.status_code == 200
+    assert all(item["horizon_minutes"] == 30 for item in valid_horizon.json()["items"])
     assert client.get("/forecasts", params={"horizon_minutes": 45}).status_code == 422
 
     pickup = client.get(

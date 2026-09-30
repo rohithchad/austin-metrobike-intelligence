@@ -36,6 +36,7 @@ configure_logging()
 
 DATABASE_ERROR_RESPONSE = {503: {"model": ErrorResponse}}
 NOT_FOUND_RESPONSE = {404: {"model": ErrorResponse}, **DATABASE_ERROR_RESPONSE}
+SUPPORTED_FORECAST_HORIZONS = frozenset({30, 60, 90, 120, 180})
 
 app = FastAPI(
     title="Austin MetroBike Intelligence API",
@@ -176,12 +177,17 @@ def station_observations(
 def forecasts(
     connection: DatabaseConnection,
     station_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
-    horizon_minutes: Literal[30, 60, 90, 120, 180] | None = None,
+    horizon_minutes: int | None = None,
     forecast_source: Literal["xgboost", "persistence_baseline"] | None = None,
     limit: Annotated[int, Query(ge=1, le=1_000)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ForecastListResponse:
     """Expose genuine stored forecasts with model lineage, risk, and staleness."""
+    if horizon_minutes is not None and horizon_minutes not in SUPPORTED_FORECAST_HORIZONS:
+        raise HTTPException(
+            status_code=422,
+            detail="horizon_minutes must be one of 30, 60, 90, 120, or 180",
+        )
     if station_id is not None and not repository.station_exists(connection, station_id):
         raise HTTPException(status_code=404, detail=f"Station {station_id!r} was not found")
     return ForecastListResponse.model_validate(

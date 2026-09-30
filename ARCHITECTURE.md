@@ -229,6 +229,27 @@ NULL scores for insufficient evaluations. Pipeline status combines recorded run 
 the latest durable observation count; it is reporting persisted state, not probing every
 external process.
 
+## Consumer dashboard boundary
+
+Streamlit is a separate resource-limited Compose service and consumes only the public
+FastAPI contract at the internal DNS address `api:8000`. It has no database credentials and
+does not bypass API validation, freshness, forecast-lineage or recommendation rules. Host
+users reach it on port 8501 by default. Both presentation services restart independently;
+PostgreSQL and the collector retain their own persistent lifecycles.
+
+The map uses genuine station latitude/longitude and a fixed UT Austin-centered initial view.
+Deterministic view models join the selected supported forecast horizon to station facts,
+prefer a fresh XGBoost row over a fresh persistence row, and otherwise keep lineage explicit.
+Observed bikes/docks are never overwritten in station details. Green/amber/red encode the
+selected pickup-bike or return-dock estimate; stale, unavailable or non-operational stations
+are grey regardless of inventory. The starting point is blue.
+
+Recommendations remain arrival-time calculations from the API rather than the map's manual
+horizon. They show distance, estimated walk, predicted arrival inventory, risk, source and
+plain-language explanations for at most three stations. The UI renders typed empty, loading,
+API-error and stale states without substituting fixtures or client-side guesses. A short
+cache reduces duplicate API calls, while an explicit refresh clears it.
+
 ## Repository layout
 
 ```

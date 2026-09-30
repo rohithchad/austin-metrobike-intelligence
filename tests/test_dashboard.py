@@ -1,0 +1,204 @@
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from metrobike_intelligence.dashboard.client import DashboardAPI, DashboardAPIError
+from metrobike_intelligence.dashboard.view_models import (
+    GOOD_COLOR,
+    LOW_COLOR,
+    MEDIUM_COLOR,
+    build_map_stations,
+    choose_forecast,
+    recommendation_status_message,
+)
+
+
+def test_dashboard_client_uses_fastapi_contract() -> None:
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        payloads = {
+            "/health": {"status": "ok"},
+            "/stations": {"items": [{"station_id": "1"}]},
+            "/forecasts": {"items": [{"horizon_minutes": 60}]},
+            "/recommendations": {"status": "ok", "recommendations": []},
+            "/stations/1/observations": {"station_id": "1", "items": []},
+        }
+        return httpx.Response(200, json=payloads[request.url.path])
+
+    with DashboardAPI("http://api:8000/", transport=httpx.MockTransport(handler)) as api:
+        assert api.health()["status"] == "ok"
+        assert api.stations()[0]["station_id"] == "1"
+        assert api.forecasts(60)[0]["horizon_minutes"] == 60
+        assert (
+            api.recommendations(latitude=30.28, longitude=-97.74, mode="pickup")["status"] == "ok"
+        )
+        assert api.observations("1")["station_id"] == "1"
+
+    assert requests[1].url.params["limit"] == "200"
+    assert requests[2].url.params["horizon_minutes"] == "60"
+    assert requests[3].url.params["mode"] == "pickup"
+    assert requests[4].url.params["limit"] == "10"
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        (httpx.Response(503, json={"detail": "PostgreSQL query failed"}), "503"),
+        (httpx.Response(200, content=b"not-json"), "unreadable"),
+    ],
+)
+def test_dashboard_client_surfaces_safe_errors(response: httpx.Response, message: str) -> None:
+    transport = httpx.MockTransport(lambda request: response)
+
+    with DashboardAPI("http://api:8000", transport=transport) as api:
+        with pytest.raises(DashboardAPIError, match=message):
+            api.health()
+
+
+def test_map_view_model_prefers_fresh_xgboost_and_keeps_observed_values() -> None:
+    station = {
+        "station_id": "1",
+        "name": "UT Station",
+        "latitude": 30.2849,
+        "longitude": -97.7341,
+        "bikes_available": 2,
+        "docks_available": 8,
+        "is_installed": True,
+        "is_renting": True,
+        "is_returning": True,
+        "freshness_status": "fresh",
+    }
+    forecasts = [
+        {
+            "station_id": "1",
+            "horizon_minutes": 30,
+            "forecast_source": "persistence_baseline",
+            "predicted_bikes_available": 3,
+            "predicted_docks_available": 7,
+            "generated_at": "2026-09-29T21:00:00Z",
+            "is_stale": False,
+        },
+        {
+            "station_id": "1",
+            "horizon_minutes": 30,
+            "forecast_source": "xgboost",
+            "predicted_bikes_available": 6,
+            "predicted_docks_available": 4,
+            "generated_at": "2026-09-29T20:59:00Z",
+            "is_stale": False,
+        },
+    ]
+
+    pickup = build_map_stations([station], forecasts, mode="pickup", horizon_minutes=30)[0]
+    returned = build_map_stations([station], forecasts, mode="return", horizon_minutes=30)[0]
+
+    assert pickup["display_inventory"] == 6
+    assert pickup["estimate_source"] == "xgboost"
+    assert pickup["color"] == GOOD_COLOR
+    assert pickup["bikes_available"] == 2
+    assert returned["display_inventory"] == 4
+    assert returned["color"] == GOOD_COLOR
+
+
+def test_map_view_model_distinguishes_baseline_observed_and_stale() -> None:
+    stations = [
+        {
+            "station_id": "baseline",
+            "name": "Baseline",
+            "latitude": 30.28,
+            "longitude": -97.74,
+            "bikes_available": 1,
+            "docks_available": 5,
+            "is_installed": True,
+            "is_renting": True,
+            "is_returning": True,
+            "freshness_status": "fresh",
+        },
+        {
+            "station_id": "observed",
+            "name": "Observed",
+            "latitude": 30.29,
+            "longitude": -97.73,
+            "bikes_available": 3,
+            "docks_available": 7,
+            "is_installed": True,
+            "is_renting": True,
+            "is_returning": True,
+            "freshness_status": "fresh",
+        },
+        {
+            "station_id": "stale",
+            "name": "Stale",
+            "latitude": 30.30,
+            "longitude": -97.72,
+            "bikes_available": 8,
+            "docks_available": 2,
+            "is_installed": True,
+            "is_renting": True,
+            "is_returning": True,
+            "freshness_status": "stale",
+        },
+    ]
+    forecasts = [
+        {
+            "station_id": "baseline",
+            "horizon_minutes": 60,
+            "forecast_source": "persistence_baseline",
+            "predicted_bikes_available": 2,
+            "predicted_docks_available": 4,
+            "generated_at": "2026-09-29T21:00:00Z",
+            "is_stale": False,
+        }
+    ]
+
+    rows = build_map_stations(stations, forecasts, mode="pickup", horizon_minutes=60)
+    indexed = {row["station_id"]: row for row in rows}
+
+    assert indexed["baseline"]["estimate_source"] == "persistence_baseline"
+    assert indexed["baseline"]["color"] == MEDIUM_COLOR
+    assert indexed["observed"]["estimate_source"] == "observed"
+    assert indexed["observed"]["color"] == MEDIUM_COLOR
+    assert indexed["stale"]["color"] not in (LOW_COLOR, MEDIUM_COLOR, GOOD_COLOR)
+
+
+def test_forecast_priority_and_empty_recommendation_explanation() -> None:
+    chosen = choose_forecast(
+        [
+            {
+                "forecast_source": "xgboost",
+                "generated_at": "2026-09-29T21:00:00Z",
+                "is_stale": True,
+            },
+            {
+                "forecast_source": "persistence_baseline",
+                "generated_at": "2026-09-29T20:59:00Z",
+                "is_stale": False,
+            },
+        ]
+    )
+    level, message = recommendation_status_message({"status": "stale_inventory"})
+
+    assert chosen["forecast_source"] == "persistence_baseline"
+    assert level == "warning"
+    assert "stale" in message
+
+
+def test_dashboard_compose_service_connects_to_api() -> None:
+    compose = (Path(__file__).parents[1] / "docker-compose.yml").read_text()
+    dockerfile = (Path(__file__).parents[1] / "Dockerfile.dashboard").read_text()
+
+    assert "  dashboard:" in compose
+    assert 'profiles: ["dashboard"]' in compose
+    assert "API_BASE_URL: http://api:8000" in compose
+    assert '"${STREAMLIT_SERVER_PORT:-8501}:8501"' in compose
+    assert "http://localhost:8501/_stcore/health" in compose
+    assert "pip install '.[dashboard]'" in dockerfile
+
+
+def test_mock_payload_is_serializable_for_documented_contract() -> None:
+    payload = {"status": "stale_inventory", "recommendations": [], "excluded_reasons": {}}
+    assert json.loads(json.dumps(payload)) == payload

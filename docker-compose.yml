@@ -157,6 +157,29 @@ services:
       retries: 5
       start_period: 10s
 
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    profiles: ["dashboard"]
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "${STREAMLIT_SERVER_PORT:-8501}:8501"
+    mem_limit: 1g
+    cpus: 1.0
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
   trip-ingest:
     build: .
     profiles: ["historical"]

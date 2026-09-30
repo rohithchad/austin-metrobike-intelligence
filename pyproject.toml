@@ -23,6 +23,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+dashboard = [
+  "streamlit>=1.64,<2.0",
+  "pydeck>=0.9,<1.0",
+]
 pipeline = [
   "streamlit>=1.39,<2.0",
   "xgboost>=2.1,<4.0",

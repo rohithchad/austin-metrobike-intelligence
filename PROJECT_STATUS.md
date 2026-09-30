@@ -708,3 +708,62 @@ for its `httpx`-backed test client.
 **Next step:** Stop here and await the user's Milestone 17 scope. Keep the API and the single
 collector service running; do not treat PostgreSQL's currently stale inventory as live until
 the streaming persistence path catches up.
+
+## Milestone 17 — Consumer-facing Streamlit application
+
+**Status:** Complete. The main Streamlit dashboard is running through Docker Compose,
+healthy on port 8501, and reads genuine PostgreSQL-backed records exclusively through the
+FastAPI service at the internal `api:8000` address.
+
+**Delivered:** An interactive Austin map centered near UT Austin uses actual station
+coordinates and supports pickup/return modes, preset or custom start coordinates, and
+30/60/90/120/180-minute map forecasts. Station markers encode selected-mode inventory and
+grey out stale, unavailable or non-operational records. The page exposes observed bikes and
+docks, selected-horizon predictions, exact XGBoost/baseline/observed-only lineage, source
+freshness, operational state, model version and recent genuine observations. The arrival
+panel renders up to three API-ranked stations with distance, estimated walk, predicted
+arrival inventory, shortage/full risk and explanations. Loading, API error, empty, stale and
+no-forecast states never substitute fabricated production data.
+
+The dedicated dashboard image installs only the `dashboard` dependency extra, runs with a
+1 GB / 1 CPU Intel Mac-friendly limit, restarts unless stopped, waits for healthy FastAPI,
+and exposes a real Streamlit health check. An explicit light theme preserves contrast. The
+FastAPI forecast query boundary was corrected after live browser testing proved that an
+integer `Literal` rejected HTTP string query values; supported integer horizons are now
+validated after parsing, with regression coverage for valid 30-minute and invalid
+45-minute requests.
+
+**Run and monitor:** Use:
+
+```sh
+docker compose --profile api --profile dashboard up -d --build api dashboard
+docker compose --profile api --profile dashboard ps api dashboard
+docker compose logs --tail=50 --no-color dashboard
+curl -fsS http://localhost:8501/_stcore/health
+```
+
+Open `http://localhost:8501`. Stop the UI and API without touching persistent data using
+`docker compose stop dashboard api`; never use `down -v` for a routine stop.
+
+**Genuine verification:** Both API and dashboard containers reached healthy state. The
+final 1440×1000 browser render displayed **86 genuine stations**, **86 stored 30-minute
+forecast rows**, PostgreSQL `OK`, and latest source timestamp `2026-09-29T09:17:10Z`.
+Every displayed forecast was truthfully labeled `Baseline`; no XGBoost model was inferred.
+Because those records are stale, the map retained grey station context and the API/UI
+suppressed recommendations with `stale_inventory`. The genuine evidence screenshot is
+`docs/images/milestone-17-dashboard.png`.
+
+**Tests:** Full suite with PostgreSQL integration: **64 passed**. Dashboard tests cover the
+FastAPI request contract, safe HTTP errors, pickup/return inventory semantics, forecast
+source priority, baseline/observed/stale presentation, empty recommendation messaging and
+Compose configuration. The valid forecast-query regression also passed. Ruff, formatting,
+Compose profile validation, container health checks, live browser inspection and screenshot
+inspection passed. The only warning is the existing Starlette test-client deprecation.
+
+**Commit reference:** This status is included in
+`feat: build interactive Austin station map`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: build interactive Austin station map$'`.
+
+**Next step:** Stop here and await the user's Milestone 18 scope. Keep genuine collection
+and streaming persistence healthy so station freshness can recover; the dashboard must
+continue suppressing recommendations while its PostgreSQL source remains stale.
