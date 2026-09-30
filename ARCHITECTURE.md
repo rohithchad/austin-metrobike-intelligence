@@ -210,6 +210,25 @@ reasons. The response contains at most three stations and explains distance, for
 source, risk method and freshness for every ranking. The approximation is not turn-by-turn
 routing and the persistence risk is an uncalibrated margin heuristic.
 
+## FastAPI serving boundary
+
+The read-only FastAPI service runs in its own resource-limited Compose container and reaches
+PostgreSQL at the internal service address `postgres:5432`; host-facing clients use port
+8000. Each request opens and closes a database connection. Connection failures and query
+failures return sanitized 503 responses rather than exposing connection strings or database
+details. The container health check calls `/health`, which verifies a real query and reports
+observation freshness separately from database availability.
+
+Pydantic response models are the serving contract and generate the OpenAPI schema. Station
+list/detail endpoints left-join current observations so metadata-only stations remain visible
+with `unavailable` freshness instead of invented inventory. Historical observations expose
+stored change events and coverage labels without filling gaps. Forecasts expose the newest
+row per station, horizon and source, along with model identity, source observation lineage,
+input age, forecast age, bounds, risks and a conservative stale flag. Model metrics preserve
+NULL scores for insufficient evaluations. Pipeline status combines recorded run tables with
+the latest durable observation count; it is reporting persisted state, not probing every
+external process.
+
 ## Repository layout
 
 ```

@@ -574,6 +574,52 @@ python -m metrobike_intelligence.recommendations \
 The one-observation override is restricted to this live inspection command. It makes the
 validation truthful while the normal database/API path retains the two-observation gate.
 
+## FastAPI backend
+
+Start the database-backed API through its optional profile:
+
+```sh
+docker compose --profile api up -d --build api
+docker compose --profile api ps api
+docker compose logs --tail=50 --no-color api
+```
+
+Inside Docker the application uses `postgres:5432`; host clients use
+`http://localhost:${API_PORT:-8000}`. The service has a 512 MB / 0.5 CPU local limit,
+`restart: unless-stopped`, and a health check that performs a real PostgreSQL query. Stop it
+without removing PostgreSQL data with `docker compose stop api`. Never use `down -v` for a
+routine stop.
+
+The generated interactive documentation is at `/docs`, ReDoc is at `/redoc`, and the raw
+contract is at `/openapi.json`. Available endpoints are:
+
+| Endpoint | Durable source and behavior |
+| --- | --- |
+| `GET /health` | PostgreSQL connectivity, observation count, latest source time and freshness |
+| `GET /stations` | Paginated metadata plus latest observed inventory; optional `operational_only` |
+| `GET /stations/{station_id}` | Metadata, current observation, freshness and observation coverage |
+| `GET /stations/{station_id}/observations` | Paginated observed history with timezone-aware `from`/`to` filters |
+| `GET /forecasts` | Latest forecast per station/horizon/source with lineage, bounds, risk and staleness |
+| `GET /recommendations` | Top-three arrival-aware pickup or return recommendations from Milestone 15 |
+| `GET /models/metrics` | Latest recorded baseline and XGBoost horizon evidence, including insufficiency |
+| `GET /pipelines/status` | Latest durable pipeline, feature, evaluation, training and persistence state |
+
+Examples:
+
+```sh
+curl 'http://localhost:8000/stations?limit=20'
+curl 'http://localhost:8000/stations/108/observations?limit=50'
+curl 'http://localhost:8000/forecasts?station_id=108&forecast_source=persistence_baseline'
+curl 'http://localhost:8000/recommendations?latitude=30.2672&longitude=-97.7431&mode=pickup'
+curl 'http://localhost:8000/models/metrics'
+curl 'http://localhost:8000/pipelines/status'
+```
+
+Missing station IDs return 404, invalid parameters return 422, and unavailable PostgreSQL
+returns a sanitized 503. Metadata-only stations and stations without forecasts return typed
+empty/nullable fields. Stale inventory remains visible as stale and produces no recommendation;
+the API never replaces missing facts with fake inventory, forecasts or metrics.
+
 ## Session convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
 
-from metrobike_intelligence.api.main import app
+from metrobike_intelligence.api.main import app, get_database_connection
 from metrobike_intelligence.ml.baselines import publish_persistence_forecasts
 from metrobike_intelligence.recommendations import (
     ForecastEstimate,
@@ -226,28 +226,26 @@ def test_invalid_or_unsupported_forecast_falls_back_to_explicit_persistence() ->
 
 
 def test_recommendation_api_returns_ranked_result(monkeypatch) -> None:
-    class ConnectionContext:
-        def __enter__(self):
-            return object()
+    def database_override():
+        yield object()
 
-        def __exit__(self, *args):
-            return None
-
-    monkeypatch.setattr("metrobike_intelligence.api.main.connect", lambda: ConnectionContext())
     monkeypatch.setattr(
         "metrobike_intelligence.api.main.load_recommendation_candidates",
         lambda connection, requested_at: (candidate("s1"),),
     )
-
-    response = TestClient(app).get(
-        "/recommendations",
-        params={
-            "latitude": USER_LATITUDE,
-            "longitude": USER_LONGITUDE,
-            "mode": "pickup",
-            "requested_at": NOW.isoformat(),
-        },
-    )
+    app.dependency_overrides[get_database_connection] = database_override
+    try:
+        response = TestClient(app).get(
+            "/recommendations",
+            params={
+                "latitude": USER_LATITUDE,
+                "longitude": USER_LONGITUDE,
+                "mode": "pickup",
+                "requested_at": NOW.isoformat(),
+            },
+        )
+    finally:
+        app.dependency_overrides.pop(get_database_connection, None)
 
     assert response.status_code == 200
     payload = response.json()

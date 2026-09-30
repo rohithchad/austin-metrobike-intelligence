@@ -644,3 +644,67 @@ synthetic; only the separate validation command reads genuine live data.
 **Next step:** Stop here and await the user's Milestone 16 scope. Keep the single collector
 running so broader genuine history can eventually support calibrated learned forecasts; do
 not present the current persistence heuristic as XGBoost output.
+
+## Milestone 16 — FastAPI backend
+
+**Status:** Complete. The typed FastAPI service is running through Docker Compose and its
+health check verifies PostgreSQL over the internal `postgres:5432` service address.
+
+**Delivered:** Eight documented endpoint paths now cover health, station listings, station
+detail, historical observations, forecasts, pickup/return recommendations, model metrics and
+pipeline status. Strict Pydantic request constraints and response schemas drive the generated
+OpenAPI contract. Pagination, station existence, timezone-aware history windows, supported
+forecast horizons/sources and coordinates are validated. Missing stations return 404,
+invalid inputs return 422, and connection/query failures return sanitized 503 responses.
+
+Station responses retain metadata-only records with nullable inventory and explicit
+`unavailable` freshness. Observation history returns stored genuine change events and never
+forward-fills gaps. Forecasts select the newest stored row per station/horizon/source and
+include algorithm, model version, source observation, source/feed times, prediction bounds,
+shortage risks, input/publication ages and a stale flag. A forecast is stale if publication
+is over 180 seconds old, its linked observation is missing, or its input was already over
+180 seconds old at publication. Model endpoints preserve insufficient-data rows and NULL
+metrics. Recommendation serving reuses Milestone 15 without weakening its exact-observation,
+status, support or freshness gates.
+
+**Compose operation:** The optional `api` profile builds the standard project image, maps
+`${API_PORT:-8000}` to container port 8000, limits local use to 512 MB and 0.5 CPU, waits for
+healthy PostgreSQL, restarts unless stopped, and performs a real `/health` database check.
+Launch and monitor with:
+
+```sh
+docker compose --profile api up -d --build api
+docker compose --profile api ps api
+docker compose logs --tail=50 --no-color api
+```
+
+Interactive docs are at `http://localhost:8000/docs`; the versioned contract is at
+`http://localhost:8000/openapi.json`.
+
+**Genuine verification:** The running container and PostgreSQL were both healthy. At
+`2026-09-29T21:07:01.407487Z`, `/health` returned **270 genuine station observations** and
+latest source time `2026-09-29T09:17:10Z`, truthfully marked `stale`. `/stations` returned
+**86 stations**. Station 108 (`12th/Rio Grande`) returned **3** historical observations and
+stale freshness. `/forecasts` returned **430** genuine stored forecasts, all explicitly
+`persistence_baseline`; no XGBoost rows were invented. `/models/metrics` returned **20**
+recorded result rows. `/pipelines/status` returned historical-trip, feature-dataset,
+baseline-evaluation, XGBoost-training and station-persistence components. A downtown pickup
+request returned zero recommendations with `stale_inventory`, rather than presenting old
+PostgreSQL inventory as current.
+
+**Tests:** Full suite with PostgreSQL integration: **56 passed**. New deterministic and
+disposable-PostgreSQL tests cover every endpoint, OpenAPI schemas, Docker service
+configuration, database-unavailable 503s, missing station 404s, metadata without
+observations, empty forecasts, stale inventory, time-window validation, pagination,
+genuine-shaped persistence forecasts, insufficient model metrics and pipeline status. Test
+records remain confined to disposable schemas. Ruff, Python compilation, Compose validation
+and `git diff --check` passed. The only warning is the existing Starlette deprecation notice
+for its `httpx`-backed test client.
+
+**Commit reference:** This status is included in
+`feat: expose forecasts and recommendations via API`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: expose forecasts and recommendations via API$'`.
+
+**Next step:** Stop here and await the user's Milestone 17 scope. Keep the API and the single
+collector service running; do not treat PostgreSQL's currently stale inventory as live until
+the streaming persistence path catches up.

@@ -239,3 +239,24 @@ default so a one-off record is not presented as established coverage. Rank eligi
 with fixed weights for distance (30%), risk (35%), inventory margin (25%) and freshness
 (10%), then break ties by distance and stable station ID. Return the three highest scores
 with the components stated in plain language and preserve exclusion counts for monitoring.
+
+## ADR-021: Serve only durable facts through a typed, read-only API
+
+Use FastAPI with strict Pydantic response models for the first application boundary. Keep
+SQL in a read-only repository module and create one bounded request connection through a
+dependency. Use the existing PostgreSQL analytics views and normalized run/model tables;
+do not add an API cache or copy collector SQLite data into responses. Missing stations are
+404, malformed parameters are 422, unavailable PostgreSQL is 503, and valid queries with no
+forecasts or metrics return typed empty results rather than fabricated defaults.
+
+Expose the newest stored forecast independently for each station, supported horizon and
+source (`xgboost` or `persistence_baseline`). Mark it stale when either publication is over
+180 seconds old, its linked source observation is missing, or the input was already over
+180 seconds old when published. Preserve the model version, source observation, bounds and
+risk fields. Recommendation serving continues to apply the stricter exact-observation and
+inventory freshness rules from ADR-020.
+
+Run the API as an optional Compose profile with a 512 MB / 0.5 CPU local limit,
+`restart: unless-stopped`, a database-dependent health check and `postgres:5432` in its
+container connection URL. Keep interactive OpenAPI documentation enabled at `/docs` and
+the machine-readable contract at `/openapi.json`.

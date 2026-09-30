@@ -133,6 +133,30 @@ services:
       postgres:
         condition: service_healthy
 
+  api:
+    build: .
+    profiles: ["api"]
+    command:
+      ["uvicorn", "metrobike_intelligence.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://metrobike:${POSTGRES_PASSWORD}@postgres:5432/metrobike
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    mem_limit: 512m
+    cpus: 0.5
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   trip-ingest:
     build: .
     profiles: ["historical"]
