@@ -924,3 +924,83 @@ not exactly-once end to end.
 
 **Next step:** Stop here. Await the user's Milestone 20 scope; do not start it in this
 session. Preserve all named volumes and the single healthy collector.
+
+## Milestone 20 — Final deployment verification, CI, and portfolio documentation
+
+**Status:** Complete. The private repository now has a reproducible local deployment guide,
+an automated GitHub Actions quality gate, evidence-based portfolio documentation, and an
+audited handoff. No generated observation, database, Parquet file, credential, local
+environment file or model artifact was added to Git.
+
+**Deployment recovery and verification:** The initial audit found all five application
+containers marked healthy, but Kafka accepted TCP connections while protocol requests and
+its real health command timed out. An ordinary Kafka restart could not complete because the
+Docker engine did not receive the container exit event. Docker Desktop was safely restarted
+without removing containers or volumes. The documented all-profile `up -d --build --wait`
+path then returned PostgreSQL, Kafka, the collector, FastAPI and Streamlit to healthy state.
+Migrations were current, Kafka topic initialization was idempotent, and both station topics
+retained their expected partition layout.
+
+All six named volumes were verified: `postgres-data`, `collector-data`, `kafka-data`,
+`spark-state`, `spark-ivy`, and `model-artifacts`. PostgreSQL retained exactly **13,805
+availability observations, 13,705 streaming receipts, 600 genuine historical trips, and 860
+forecasts** across the engine restart. The collector retained its SQLite history, drained
+**412** accumulated outbox events, and resumed genuine 30-second polling. At the final
+status snapshot it was healthy with SQLite integrity `ok`, **700 source snapshots, 15,765
+normalized change observations, 86 stations, 44,363 quarantine records, and 0 pending / 0
+failed Kafka events**. Consecutive logs through `2026-09-30T03:50:32Z` proved multiple new
+cycles and acknowledged Kafka deliveries after restart.
+
+The API and Streamlit health endpoints returned HTTP 200. A live browser render showed the
+genuine 86-station UT Austin-centered map, 86 stored 30-minute forecast rows, baseline
+lineage, station details, the stale PostgreSQL warning, and correct recommendation
+suppression. A post-restart ten-sample smoke benchmark returned 10/10 HTTP 200 for every
+FastAPI boundary and Streamlit health. The more rigorous Milestone 19 20-sample benchmark
+remains the published comparison: p95 ranged from 21.8 ms for model metrics to 267.7 ms for
+monitoring, with 100.9 ms station-list and 52.9 ms recommendation p95.
+
+**CI and documentation:** `.github/workflows/ci.yml` now runs on pushes and pull requests
+to `main` using Python 3.12 and an ephemeral PostgreSQL 16 service. It installs all project
+extras, rejects forbidden tracked artifacts, files over 5 MiB and common credential
+patterns, runs Ruff and Python compilation, validates every Compose profile, and runs the
+complete test suite. The README now documents the business problem, real architecture,
+stack, Intel Mac resource choices, exact first-run and monitoring commands, genuine
+screenshot, schema, feature/forecast methodology, recommendation policy, measurements,
+recovery procedures, limitations, and evidence-gated résumé claims. ADR-025 records the
+final deployment/CI boundary and unsupported-claim policy.
+
+**Forecasting truth:** Genuine dataset
+`88e27830-bff1-5ad0-8896-766ac93ad1b7` still has 13,805 feature rows and label coverage of
+11,912 / 9,583 / 8,351 / 7,151 / 6,471 at 30 / 60 / 90 / 120 / 180 minutes. Persistence
+test bikes MAE/RMSE remains 0.314/0.833, 0.538/1.160, 0.755/1.494, 0.857/1.512 and
+1.259/1.944 respectively. XGBoost remains `insufficient_data` because the genuine
+training-origin span is below 168 hours; there are **0 XGBoost model versions** and no
+fabricated learned metrics or artifact.
+
+**Repository and claim audit:** Git had **20 genuine commits before this milestone** and
+will have 21 after its single commit. GitHub CLI verified
+`https://github.com/rohithchad/austin-metrobike-intelligence` is the existing **private**
+repository with `main` as its default branch. The tracked-file audit found no `.env`,
+generated data/model artifact, common credential signature, or file over 5 MiB. The
+implementation supports claims about the end-to-end local platform, transactional outbox,
+idempotent replay/recovery, leak-free features, evaluated baselines, typed API, map,
+monitoring and automated tests. It does not support claims of trained production XGBoost,
+exactly-once delivery, millions of ingested trips, continuous Spark, high availability,
+cloud production deployment or production SLOs.
+
+**Tests:** Full local suite on macOS 15.7.7 / Intel x86_64 with Python 3.13.15 and
+PostgreSQL 16: **75 passed, 1 existing Starlette/httpx deprecation warning in 8.92 seconds**.
+Ruff, Python compilation, all-profile Compose validation, workflow YAML parsing,
+`git diff --check`, private-repository verification, tracked artifact/credential/size
+audit, Docker health checks, live endpoint checks, the ten-sample post-restart benchmark,
+collector interval/log inspection and live Streamlit browser inspection passed.
+
+**Commit reference:** This status is included in
+`docs: finalize reproducible project deployment`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^docs: finalize reproducible project deployment$'`.
+
+**Next step:** The planned 20 milestones are complete; stop here. Continue genuine
+collection without deleting volumes. Before claiming learned-model readiness, let the
+source history exceed the 168-hour gate, run bounded Spark persistence, rebuild features,
+train/evaluate XGBoost chronologically, and accept it only if genuine holdout evidence
+supports the promotion.

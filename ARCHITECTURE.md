@@ -315,7 +315,20 @@ Git.
 
 ## Local development
 
-`docker-compose.yml` runs PostgreSQL and a single KRaft Kafka broker; application code
-runs from the host during development. This keeps Intel Mac resource use practical and
-avoids a separate ZooKeeper process. Production sizing, replication, orchestration, and
-secret management will be addressed in later milestones.
+`docker-compose.yml` can run the complete local topology through explicit profiles.
+PostgreSQL, the collector, Kafka, Spark state/Parquet, Maven dependencies and model artifacts
+use separate named volumes. The collector, broker, API and dashboard use
+`restart: unless-stopped`; ordinary container or Docker Desktop restarts preserve every
+volume. PostgreSQL is intentionally started explicitly and retains its named volume. Routine
+operations must never use `docker compose down -v`.
+
+Containers use Compose DNS names (`postgres:5432`, `kafka:29092`, and `api:8000`);
+host tools use the published localhost ports. The local KRaft broker has replication factor
+one and Spark persistence remains a bounded/on-demand process, so this is a reproducible
+development deployment rather than a high-availability production topology.
+
+GitHub Actions exercises Python 3.12 with an ephemeral PostgreSQL 16 service. It runs the
+complete test suite, Ruff, bytecode compilation, all-profile Compose validation, and tracked
+file checks for secrets, environment files, generated data/model artifacts and files over
+5 MiB. Live GBFS, Kafka, Spark, and browser checks remain explicit local verification steps
+so CI does not mutate the public source or claim unavailable external guarantees.

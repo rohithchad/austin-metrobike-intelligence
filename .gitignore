@@ -28,6 +28,8 @@ checkpoints/
 *.jsonl
 *.pkl
 *.joblib
+*.ubj
+*.bin
 
 # Local services and IDEs
 postgres-data/

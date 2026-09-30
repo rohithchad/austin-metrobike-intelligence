@@ -320,3 +320,25 @@ Publish a reproducible, read-only HTTP benchmark that reports its sample count a
 mean/p50/p95/maximum. Record one-run results with the precise local environment and preserve
 unsupported states such as insufficient XGBoost history. These measurements diagnose the
 current workstation stack; they are neither load-test capacity nor an SLO.
+
+## ADR-025: Finish with reproducible local deployment and evidence-gated portfolio claims
+
+Treat the supported deployment as explicit Docker Compose profiles on one developer machine,
+not as a production or cloud claim. Start durable infrastructure and migrations before the
+collector and presentation services. Preserve the six named volumes across ordinary
+container and Docker Desktop restarts, and keep the genuine collector independently
+restartable. A healthy container is necessary but not sufficient: final verification must
+also inspect collector progress, Kafka protocol access, retained database counts, API
+responses and the rendered Streamlit UI.
+
+Run pull-request and main-branch CI against Python 3.12 and PostgreSQL 16. CI validates all
+Compose profiles and the full deterministic test suite but does not contact the live GBFS
+feed, start the resource-heavy Kafka/Spark path, or infer external availability. It also
+rejects tracked secrets, local environment files, collected datasets, model artifacts and
+oversized files. The CI database password is an ephemeral literal with no production value.
+
+Keep the portfolio narrative evidence-gated. Baseline results, genuine row counts, recovery
+behavior and measured local timings may be reported with dates and scope. Do not describe
+the upstream trip dataset as fully ingested, the bounded Spark job as continuous, idempotent
+at-least-once delivery as exactly once, or the implemented XGBoost pipeline as a trained
+production model until genuine history passes the 168-hour gate.
