@@ -16,6 +16,7 @@ from metrobike_intelligence.dashboard.map_interaction import DoubleClickStartSel
 from metrobike_intelligence.dashboard.view_models import (
     build_map_stations,
     parse_map_click,
+    parse_station_click,
     recommendation_status_message,
 )
 
@@ -71,9 +72,14 @@ def render() -> None:
     _inject_styles()
 
     with st.sidebar:
-        view = st.radio("View", ("Ride planner", "Pipeline monitoring"), horizontal=True)
+        st.caption("METROBIKE AUSTIN")
+        view = st.radio(
+            "Workspace",
+            ("Ride planner", "Developer operations"),
+            horizontal=True,
+        )
 
-    if view == "Pipeline monitoring":
+    if view == "Developer operations":
         _monitoring_page(api_base_url)
         return
 
@@ -151,10 +157,16 @@ def render() -> None:
         st.stop()
 
     map_column, recommendation_column = st.columns((1.65, 1), gap="large")
+    selected_station_id = st.session_state.get("selected_station_id")
+    station_by_id = {str(station["station_id"]): station for station in map_stations}
+    if selected_station_id not in station_by_id:
+        selected_station_id = None
+        st.session_state.pop("selected_station_id", None)
     with map_column:
-        clicked_location = _map(
+        clicked_location, station_click = _map(
             map_stations,
             selected_location,
+            selected_station_id,
             mode,
             horizon,
             allow_selection=location_method == "Click the map",
@@ -165,7 +177,21 @@ def render() -> None:
             st.session_state["map_start_location"] = clicked_location
             if clicked_location != previous_location:
                 st.rerun()
+        if station_click is not None:
+            clicked_station_id, click_count = station_click
+            event_token = (clicked_station_id, click_count)
+            if event_token != st.session_state.get("last_station_click_event"):
+                st.session_state["last_station_click_event"] = event_token
+                if clicked_station_id == selected_station_id:
+                    st.session_state.pop("selected_station_id", None)
+                else:
+                    st.session_state["selected_station_id"] = clicked_station_id
+                st.rerun()
         _legend(mode)
+        if selected_station_id is not None:
+            if _selected_station_panel(station_by_id[selected_station_id], mode, horizon):
+                st.session_state.pop("selected_station_id", None)
+                st.rerun()
     with recommendation_column:
         if selected_location is None:
             st.markdown("### Best at your arrival")
@@ -180,7 +206,18 @@ def render() -> None:
             except DashboardAPIError as error:
                 st.error(str(error), icon="🚧")
             else:
-                _recommendations(recommendations, mode)
+                recommendation_station_id = _recommendations(
+                    recommendations,
+                    mode,
+                    selected_station_id=selected_station_id,
+                )
+                if (
+                    recommendation_station_id is not None
+                    and recommendation_station_id in station_by_id
+                    and recommendation_station_id != selected_station_id
+                ):
+                    st.session_state["selected_station_id"] = recommendation_station_id
+                    st.rerun()
 
     st.divider()
     _station_explorer(map_stations, api_base_url, mode, horizon)
@@ -189,10 +226,10 @@ def render() -> None:
 def _monitoring_page(api_base_url: str) -> None:
     st.markdown(
         """
-        <div class="hero monitoring-hero">
-          <div class="eyebrow">OPERATIONS · GENUINE MEASUREMENTS</div>
-          <h1>Pipeline and forecasting monitor</h1>
-          <p>Collector, Kafka, Spark, PostgreSQL, model evidence, and measured API latency.</p>
+        <div class="page-header developer-header">
+          <div class="product-name">DEVELOPER OPERATIONS</div>
+          <h1>Pipeline and model health</h1>
+          <p>Collector, Kafka, Spark, PostgreSQL, model evidence, and API latency.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -410,11 +447,10 @@ def _state_notice(state: str, message: str) -> None:
 def _header() -> None:
     st.markdown(
         """
-        <div class="hero">
-          <div class="eyebrow">AUSTIN METROBIKE INTELLIGENCE</div>
-          <h1>Find a bike now. Find a dock when you arrive.</h1>
-          <p>Observed GBFS inventory, honest forecast lineage, and walking-aware
-          station ranking.</p>
+        <div class="page-header">
+          <div class="product-name">MetroBike Austin</div>
+          <h1>Plan a reliable pickup or return</h1>
+          <p>Live station availability with walking-aware recommendations.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -423,12 +459,13 @@ def _header() -> None:
 
 def _health_strip(health: dict[str, Any], station_count: int, forecast_count: int) -> None:
     latest = _format_timestamp(health.get("latest_source_observation_at"))
+    latest_display = f"{latest[11:16]} UTC" if len(latest) >= 16 else latest
     freshness = str(health.get("data_freshness", "unavailable"))
     columns = st.columns(4)
-    columns[0].metric("Stations", station_count)
-    columns[1].metric("Forecast rows", forecast_count)
-    columns[2].metric("PostgreSQL", str(health.get("database", "unknown")).upper())
-    columns[3].metric("Source freshness", freshness.upper(), help=f"Latest source: {latest}")
+    columns[0].metric("Map stations", station_count)
+    columns[1].metric("Available estimates", forecast_count)
+    columns[2].metric("Live data", freshness.title())
+    columns[3].metric("Updated", latest_display)
     if freshness == "stale":
         st.warning(
             f"PostgreSQL station inventory is stale (latest source {latest}). "
@@ -439,21 +476,31 @@ def _health_strip(health: dict[str, Any], station_count: int, forecast_count: in
 def _map(
     stations: list[dict[str, Any]],
     selected_location: tuple[float, float] | None,
+    selected_station_id: str | None,
     mode: str,
     horizon: int,
     *,
     allow_selection: bool,
-) -> tuple[float, float] | None:
+) -> tuple[tuple[float, float] | None, tuple[str, int] | None]:
     st.markdown(f"### Station map · {mode.title()} · +{horizon} min")
+    selected_station = next(
+        (station for station in stations if str(station["station_id"]) == selected_station_id),
+        None,
+    )
     map_view = folium.Map(
-        location=selected_location or UT_AUSTIN,
-        zoom_start=13,
+        location=(
+            (selected_station["latitude"], selected_station["longitude"])
+            if selected_station is not None
+            else selected_location or UT_AUSTIN
+        ),
+        zoom_start=15 if selected_station is not None else 13,
         tiles="OpenStreetMap",
         control_scale=True,
         double_click_zoom=False,
     )
-    DoubleClickStartSelector().add_to(map_view)
+    DoubleClickStartSelector([str(station["station_id"]) for station in stations]).add_to(map_view)
     for station in stations:
+        is_selected = str(station["station_id"]) == selected_station_id
         color = _color_hex(station["color"])
         tooltip = (
             f"<b>{escape(str(station.get('name') or 'Unnamed station'))}</b><br>"
@@ -465,9 +512,9 @@ def _map(
         )
         folium.CircleMarker(
             location=(station["latitude"], station["longitude"]),
-            radius=8,
-            color="#ffffff",
-            weight=2,
+            radius=13 if is_selected else 8,
+            color="#0f172a" if is_selected else "#ffffff",
+            weight=5 if is_selected else 2,
             fill=True,
             fill_color=color,
             fill_opacity=0.9,
@@ -484,11 +531,16 @@ def _map(
         key=f"station_map_{int(st.session_state.get('map_revision', 0))}",
         height=570,
         use_container_width=True,
-        returned_objects=["last_clicked"],
+        returned_objects=[
+            "last_clicked",
+            "last_object_clicked",
+            "last_object_clicked_count",
+        ],
     )
+    station_click = parse_station_click(state, stations)
     if allow_selection:
-        return parse_map_click(state)
-    return selected_location
+        return parse_map_click(state), station_click
+    return selected_location, station_click
 
 
 def _color_hex(color: list[int]) -> str:
@@ -511,7 +563,12 @@ def _legend(mode: str) -> None:
     )
 
 
-def _recommendations(payload: dict[str, Any], mode: str) -> None:
+def _recommendations(
+    payload: dict[str, Any],
+    mode: str,
+    *,
+    selected_station_id: str | None,
+) -> str | None:
     st.markdown("### Best at your arrival")
     level, message = recommendation_status_message(payload)
     if level == "success":
@@ -527,31 +584,62 @@ def _recommendations(payload: dict[str, Any], mode: str) -> None:
                 + ", ".join(f"{key.replace('_', ' ')} ({value})" for key, value in excluded.items())
             )
         st.info("No eligible recommendation can be made from the current genuine records.")
-        return
+        return None
     noun = "bikes" if mode == "pickup" else "docks"
     for item in recommendations[:3]:
+        station_id = str(item["station_id"])
         source = _source_badge(str(item.get("forecast_source")))
-        station_name = escape(str(item["name"]))
-        st.markdown(
-            f"""
-            <div class="recommendation-card">
-              <div class="rank">#{item["rank"]}</div>
-              <div>
-                <h4>{station_name}</h4>
+        with st.container(border=True):
+            if st.button(
+                f"📍 #{item['rank']} · {item['name']}",
+                key=f"show_recommendation_{station_id}",
+                width="stretch",
+                type="primary" if station_id == selected_station_id else "secondary",
+            ):
+                return station_id
+            st.markdown(
+                f"""
+                <div class="recommendation-details">
                 <div class="recommendation-main">
                   {item["distance_meters"]} m · ~{item["estimated_walk_minutes"]} min walk
                 </div>
                 <div>{item["predicted_inventory_at_arrival"]:.1f} {noun} at arrival ·
                 risk {item["risk"]:.0%}</div>
                 <div class="source-badge">{source}</div>
-              </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            with st.expander("Why this rank"):
+                for explanation in item.get("explanations", []):
+                    st.write(f"• {explanation}")
+    return None
+
+
+def _selected_station_panel(
+    station: dict[str, Any],
+    mode: str,
+    horizon: int,
+) -> bool:
+    noun = "bikes" if mode == "pickup" else "docks"
+    st.markdown("#### Selected station")
+    with st.container(border=True):
+        title, action = st.columns((4, 1))
+        title.markdown(f"**{escape(str(station.get('name') or 'Unnamed station'))}**")
+        deselect = action.button(
+            "Deselect",
+            key=f"deselect_station_{station['station_id']}",
+            width="stretch",
         )
-        with st.expander("Why this rank"):
-            for explanation in item.get("explanations", []):
-                st.write(f"• {explanation}")
+        metrics = st.columns(3)
+        metrics[0].metric("Bikes now", station.get("bikes_available", "—"))
+        metrics[1].metric("Docks now", station.get("docks_available", "—"))
+        metrics[2].metric(f"{noun.title()} +{horizon} min", station["display_inventory_text"])
+        st.caption(
+            f"{station['estimate_source_label']} · Freshness: {station['freshness_label']} · "
+            f"Station ID: {station['station_id']}"
+        )
+    return deselect
 
 
 def _station_explorer(
@@ -677,30 +765,32 @@ def _inject_styles() -> None:
     st.markdown(
         """
         <style>
-        .stApp { background: linear-gradient(180deg, #f6f8fb 0%, #edf4f3 100%); }
-        .block-container { max-width: 1440px; padding-top: 1.4rem; }
-        .hero { background: linear-gradient(120deg,#0b2239,#0f766e); color:white;
-                padding:2rem 2.3rem; border-radius:22px; margin-bottom:1rem;
-                box-shadow:0 18px 45px rgba(15,35,55,.18); }
-        .hero h1 { margin:.25rem 0 .4rem; font-size:2.45rem; line-height:1.08; color:white; }
-        .hero p { margin:0; color:#d9f5ef; font-size:1.03rem; }
-        .eyebrow { font-size:.72rem; letter-spacing:.18em; font-weight:800; color:#5eead4; }
-        [data-testid="stMetric"] { background:white; border:1px solid #dce7e5;
-                                  padding:.85rem 1rem; border-radius:14px; }
+        .stApp { background:#f7f8fa; color:#172033; }
+        .block-container { max-width:1440px; padding-top:1.25rem; }
+        section[data-testid="stSidebar"] { background:#ffffff; border-right:1px solid #e2e7ed; }
+        .page-header { padding:.35rem 0 1.2rem; margin-bottom:1rem;
+                       border-bottom:1px solid #dfe4ea; }
+        .page-header h1 { margin:.2rem 0 .25rem; font-size:2rem; line-height:1.15;
+                          color:#172033; letter-spacing:-.025em; }
+        .page-header p { margin:0; color:#637083; font-size:.98rem; }
+        .product-name { font-size:.72rem; letter-spacing:.12em; font-weight:700;
+                        color:#087f6f; text-transform:uppercase; }
+        .developer-header .product-name { color:#475569; }
+        [data-testid="stMetric"] { background:#ffffff; border:1px solid #e0e5eb;
+                                  padding:.8rem .95rem; border-radius:8px;
+                                  box-shadow:none; }
+        [data-testid="stMetricLabel"] { color:#687588; }
+        [data-testid="stVerticalBlockBorderWrapper"] { border-color:#e0e5eb; border-radius:9px; }
+        [data-testid="stIFrame"] { border-radius:10px; overflow:hidden; border:1px solid #dfe4ea; }
+        .stButton > button { border-radius:7px; font-weight:600; box-shadow:none; }
         .legend { display:flex; flex-wrap:wrap; gap:.7rem 1.2rem; padding:.65rem 0 1rem;
                   color:#425466; font-size:.83rem; }
         .legend span { display:flex; align-items:center; gap:.35rem; }
         .legend i { width:11px; height:11px; display:inline-block; border-radius:50%; }
-        .recommendation-card { display:grid; grid-template-columns:42px 1fr; gap:.75rem;
-                               background:white; border:1px solid #dce7e5; border-radius:16px;
-                               padding:1rem; margin:.65rem 0;
-                               box-shadow:0 6px 20px rgba(15,35,55,.06); }
-        .recommendation-card h4 { margin:0 0 .25rem; color:#10243e; }
-        .rank { width:36px; height:36px; border-radius:12px; background:#ccfbf1; color:#0f766e;
-                font-weight:800; display:flex; align-items:center; justify-content:center; }
-        .recommendation-main { font-weight:700; color:#1f4d4a; }
+        .recommendation-details { padding:.2rem .2rem .1rem; }
+        .recommendation-main { font-weight:650; color:#243548; }
         .source-badge { display:inline-block; margin-top:.45rem; padding:.2rem .5rem;
-                        border-radius:99px; background:#e2e8f0; color:#334155; font-size:.75rem; }
+                        border-radius:4px; background:#eef1f4; color:#455468; font-size:.75rem; }
         </style>
         """,
         unsafe_allow_html=True,

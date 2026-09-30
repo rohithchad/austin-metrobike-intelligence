@@ -14,6 +14,7 @@ from metrobike_intelligence.dashboard.view_models import (
     build_map_stations,
     choose_forecast,
     parse_map_click,
+    parse_station_click,
     recommendation_status_message,
 )
 
@@ -257,9 +258,36 @@ def test_map_click_coordinates_are_validated() -> None:
     assert parse_map_click({"last_clicked": {"lat": "30.2", "lng": -97.7}}) is None
 
 
+def test_station_click_resolves_stable_id_and_event_count() -> None:
+    stations = [
+        {"station_id": "station-1", "latitude": 30.2849, "longitude": -97.7341},
+        {"station_id": "station-2", "latitude": 30.27, "longitude": -97.74},
+    ]
+
+    assert parse_station_click(
+        {"selected_station_id": "station-2", "station_click_count": 4},
+        stations,
+    ) == ("station-2", 4)
+    assert parse_station_click(
+        {
+            "last_object_clicked": {"lat": 30.2849, "lng": -97.7341},
+            "last_object_clicked_count": 3,
+        },
+        stations,
+    ) == ("station-1", 3)
+    assert parse_station_click(
+        {
+            "last_object_clicked": {"lat": 30.25, "lng": -97.70},
+            "last_object_clicked_count": 1,
+        },
+        stations,
+    ) is None
+    assert parse_station_click({"last_object_clicked": None}, stations) is None
+
+
 def test_map_selector_reserves_double_click_for_start_location() -> None:
     map_view = Map(location=(30.2849, -97.7341), double_click_zoom=False)
-    DoubleClickStartSelector().add_to(map_view)
+    DoubleClickStartSelector(["station-1"]).add_to(map_view)
 
     rendered = map_view.get_root().render()
 
@@ -268,7 +296,13 @@ def test_map_selector_reserves_double_click_for_start_location() -> None:
     assert 'document.addEventListener("click"' in rendered
     assert "map.getContainer().contains(event.target)" in rendered
     assert 'map.on("dblclick", selectStart)' in rendered
+    assert 'const stationIds = ["station-1"]' in rendered
+    assert "layer instanceof window.L.CircleMarker" in rendered
+    assert 'layer.on("click"' in rendered
+    assert "selected_station_id: stationId" in rendered
+    assert "station_click_count: Date.now()" in rendered
     assert 'mapContainer.addEventListener("click"' in rendered
+    assert 'event.target.closest(".leaflet-interactive")' in rendered
     assert "clickedAt - firstClick.clickedAt <= 800" in rendered
     assert "point.distanceTo(firstClick.point) <= 24" in rendered
     assert 'mapContainer.addEventListener("dblclick"' in rendered
@@ -285,6 +319,10 @@ def test_dashboard_rerenders_when_map_selection_changes() -> None:
     assert "if clicked_location != previous_location:" in source
     assert 'st.session_state["map_start_location"] = clicked_location' in source
     assert "st.rerun()" in source
+    assert '"last_object_clicked_count"' in source
+    assert 'st.session_state["selected_station_id"]' in source
+    assert 'key=f"show_recommendation_{station_id}"' in source
+    assert 'key=f"deselect_station_{station[\'station_id\']}"' in source
 
 
 def test_mock_payload_is_serializable_for_documented_contract() -> None:

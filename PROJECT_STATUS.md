@@ -1155,3 +1155,33 @@ and three genuine recommendations rendered. The map retained its `1 km / 1 mi` s
 **Commit reference:** This status is included in `fix: make map origin selection immediate`;
 resolve its immutable hash with
 `git log -1 --format=%H --grep='^fix: make map origin selection immediate$'`.
+
+## Post-Milestone 20 — Interactive station selection and UI refinement
+
+**Status:** Complete. A single click on any station circle now selects that station using its
+stable GBFS station ID. The selected circle grows, receives a high-contrast outline, and is
+centered at a closer map zoom. A rider-facing panel directly below the map shows the station
+name, current bikes and docks, selected-horizon availability, estimate source, freshness, and
+station ID. Clicking the selected circle again or using `Deselect` clears the selection.
+
+**Recommendation linking:** Each top-three recommendation uses its station name as a map
+selection control. Choosing one centers and highlights the corresponding genuine station and
+opens the same details panel. Station clicks are isolated from the empty-map two-click origin
+gesture, so inspecting a dot cannot accidentally move the trip start.
+
+**Visual and information architecture:** The consumer view now uses a restrained, flat visual
+system with a compact product header, lighter borders, reduced rounding, and no decorative
+gradient hero. Rider metrics no longer expose PostgreSQL status. The separate `Developer
+operations` workspace contains collector, Kafka, Spark, PostgreSQL, pipeline-run, API-latency,
+and model diagnostics under an explicit technical heading.
+
+**Verification:** The dashboard suite passed **13 tests**, and the PostgreSQL-backed full suite
+passed **82 tests** with the one existing Starlette/httpx deprecation warning. Live browser
+verification selected station `108` from a map dot, displayed and cleared its details panel,
+then selected recommendation `55` (Guadalupe/West Mall @ University Co-op), centered the map,
+rendered its outlined marker and showed its genuine 6-bike/9-dock observation. The developer
+workspace showed current collector, Kafka, Spark, PostgreSQL, model, and pipeline measurements.
+
+**Commit reference:** This status is included in `feat: refine interactive station experience`;
+resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: refine interactive station experience$'`.

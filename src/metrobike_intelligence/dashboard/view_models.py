@@ -148,6 +148,47 @@ def parse_map_click(payload: object) -> tuple[float, float] | None:
     return latitude, longitude
 
 
+def parse_station_click(
+    payload: object,
+    stations: list[dict[str, Any]],
+) -> tuple[str, int] | None:
+    """Resolve a clicked Folium circle to a stable station ID and event count."""
+    if not isinstance(payload, dict):
+        return None
+    selected_station_id = payload.get("selected_station_id")
+    station_click_count = payload.get("station_click_count")
+    if (
+        isinstance(selected_station_id, str)
+        and selected_station_id
+        and isinstance(station_click_count, int)
+        and station_click_count >= 1
+    ):
+        known_station_ids = {str(station["station_id"]) for station in stations}
+        if selected_station_id in known_station_ids:
+            return selected_station_id, station_click_count
+    clicked = payload.get("last_object_clicked")
+    click_count = payload.get("last_object_clicked_count")
+    if not isinstance(clicked, dict) or not isinstance(click_count, int) or click_count < 1:
+        return None
+    latitude = clicked.get("lat")
+    longitude = clicked.get("lng")
+    if not isinstance(latitude, (int, float)) or not isinstance(longitude, (int, float)):
+        return None
+    for station in stations:
+        station_latitude = station.get("latitude")
+        station_longitude = station.get("longitude")
+        if not isinstance(station_latitude, (int, float)) or not isinstance(
+            station_longitude, (int, float)
+        ):
+            continue
+        if (
+            abs(float(latitude) - float(station_latitude)) <= 1e-6
+            and abs(float(longitude) - float(station_longitude)) <= 1e-6
+        ):
+            return str(station["station_id"]), click_count
+    return None
+
+
 def _is_operational(station: dict[str, Any], mode: str) -> bool:
     if not station.get("is_installed"):
         return False
