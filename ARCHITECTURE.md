@@ -239,7 +239,9 @@ PostgreSQL and the collector retain their own persistent lifecycles.
 
 The map uses genuine station latitude/longitude and a fixed UT Austin-centered initial view.
 Deterministic view models join the selected supported forecast horizon to station facts,
-prefer a fresh XGBoost row over a fresh persistence row, and otherwise keep lineage explicit.
+prefer a fresh XGBoost row over a fresh persistence row, and ignore stale forecast rows. When
+no fresh forecast is available, marker inventory and color fall back to the latest observed
+bikes/docks with an explicit observed label; stale observations remain grey.
 Observed bikes/docks are never overwritten in station details. Green/amber/red encode the
 selected pickup-bike or return-dock estimate; stale, unavailable or non-operational stations
 are grey regardless of inventory. The starting point is blue.

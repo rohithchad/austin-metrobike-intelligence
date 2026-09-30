@@ -72,14 +72,14 @@ def build_map_stations(
 
 
 def choose_forecast(forecasts: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Prefer fresh XGBoost, then fresh baseline, while still displaying stale lineage."""
-    if not forecasts:
+    """Prefer fresh XGBoost, then a fresh baseline; never display stale forecasts."""
+    fresh_forecasts = [forecast for forecast in forecasts if not forecast.get("is_stale")]
+    if not fresh_forecasts:
         return None
     source_order = {"xgboost": 0, "persistence_baseline": 1}
     return min(
-        forecasts,
+        fresh_forecasts,
         key=lambda item: (
-            bool(item.get("is_stale")),
             source_order.get(str(item.get("forecast_source")), 2),
             -_timestamp_key(item.get("generated_at")),
         ),

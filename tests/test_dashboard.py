@@ -196,6 +196,42 @@ def test_forecast_priority_and_empty_recommendation_explanation() -> None:
     assert "stale" in message
 
 
+def test_map_ignores_stale_forecast_and_colors_fresh_observed_inventory() -> None:
+    station = {
+        "station_id": "fresh-observation",
+        "name": "Fresh Observation",
+        "latitude": 30.28,
+        "longitude": -97.74,
+        "bikes_available": 6,
+        "docks_available": 4,
+        "is_installed": True,
+        "is_renting": True,
+        "is_returning": True,
+        "freshness_status": "fresh",
+    }
+    stale_forecast = {
+        "station_id": "fresh-observation",
+        "horizon_minutes": 30,
+        "forecast_source": "xgboost",
+        "predicted_bikes_available": 0,
+        "predicted_docks_available": 10,
+        "generated_at": "2026-09-29T20:00:00Z",
+        "is_stale": True,
+    }
+
+    row = build_map_stations(
+        [station], [stale_forecast], mode="pickup", horizon_minutes=30
+    )[0]
+
+    assert choose_forecast([stale_forecast]) is None
+    assert row["forecast"] is None
+    assert row["display_inventory"] == 6
+    assert row["estimate_source"] == "observed"
+    assert row["estimate_source_label"] == "Observed now · no forecast available"
+    assert row["is_stale_for_display"] is False
+    assert row["color"] == GOOD_COLOR
+
+
 def test_dashboard_compose_service_connects_to_api() -> None:
     compose = (Path(__file__).parents[1] / "docker-compose.yml").read_text()
     dockerfile = (Path(__file__).parents[1] / "Dockerfile.dashboard").read_text()

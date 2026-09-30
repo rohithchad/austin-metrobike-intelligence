@@ -1053,3 +1053,29 @@ curl -fsS http://localhost:8000/monitoring | python -m json.tool
 
 Stop here. Do not run bounded Spark jobs while these continuous services are active. XGBoost
 still requires sufficient genuine history and chronological evaluation before promotion.
+
+## Post-Milestone 20 — Fresh observed map fallback
+
+**Status:** Complete. The dashboard no longer lets a stale forecast row make a station with
+fresh observed inventory appear grey.
+
+**Behavior:** Forecast selection now admits only non-stale rows, preferring XGBoost and then
+the persistence baseline. If no fresh forecast exists, the map uses the station's latest
+fresh observed bike/dock count, labels it `Observed now · no forecast available`, and applies
+the normal green/amber/red inventory thresholds. Genuinely stale, unavailable, closed or
+mode-ineligible stations remain grey.
+
+**Tests:** The dashboard suite includes a regression case where a stale zero-bike XGBoost
+row is ignored in favor of a fresh six-bike observation, producing a green marker with no
+forecast attached. The PostgreSQL-backed suite passed **77 tests** with the one existing
+Starlette/httpx deprecation warning; Ruff and `git diff --check` also passed.
+
+**Live verification:** After rebuilding the API/dashboard images, both services were
+healthy. The genuine +30-minute pickup view received 86 forecast rows and correctly
+identified all 86 as stale, used observed fallbacks for all 86 stations, and rendered 86
+colored markers with zero grey markers. A browser reload visually confirmed the live map's
+green/amber/red markers and fresh recommendations.
+
+**Commit reference:** This status is included in `fix: ignore stale forecasts on station
+map`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^fix: ignore stale forecasts on station map$'`.
