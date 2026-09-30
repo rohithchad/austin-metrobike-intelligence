@@ -847,3 +847,80 @@ inspection passed. The only warning is the existing Starlette test-client deprec
 the single collector. The Kafka delivery backlog and stopped/stale Spark/PostgreSQL path are
 now visible and should be investigated before treating serving data as current; do not
 erase or replay durable state merely to make the dashboard green.
+
+## Milestone 19 — Comprehensive integration tests and benchmarking
+
+**Status:** Complete. The genuine path was recovered and verified from live Austin GBFS
+through collector, Kafka, Spark, PostgreSQL, feature engineering, baseline publication,
+FastAPI and the rendered Streamlit application. No volume, historical row or collected
+observation was deleted.
+
+**Critical fix:** The Milestone 18 Kafka alert was a real long-lived producer failure, not a
+monitoring false positive. A fresh producer published one existing genuine pending outbox
+event successfully, while the collector's old client had repeatedly timed out. An ordinary
+collector restart then created a fresh client and drained the full durable backlog in 500-row
+batches. `KafkaObservationPublisher` now purges and recreates its managed client after a
+flush timeout so later cycles re-resolve a replaced broker; the original SQLite-first path
+and pending rows remain intact. At final audit the collector was healthy with **641 source
+snapshots, 14,204 normalized observations, 0 pending Kafka events and 0 failed events**.
+
+**Genuine end-to-end verification:** The first bounded Spark catch-up reached all Kafka end
+offsets, retained **13,614 accepted / 0 quarantined** production rows and completed in
+44.27 seconds. Its last non-empty micro-batch processed 479 inputs at **350.7 rows/second**.
+Spark-to-PostgreSQL persistence wrote 13,444 new receipts in 30.04 seconds. After restart,
+Spark consumed only 91 newly collected events and persistence added exactly 91 receipts.
+The final database held **86 stations, 13,805 availability observations, 13,705 streaming
+receipts and zero duplicate event-ID groups**; the other 100 rows are the original safe
+SQLite import. Exact lineage for genuine event `d62d0249-9c24-5da0-9e12-7e146f5a373e`
+was source time `2026-09-30T02:29:17.010Z` → Kafka partition 1 offset 5905 → PostgreSQL
+at `2026-09-30T02:30:29.817695Z`.
+
+**Features and forecasting:** Genuine dataset
+`88e27830-bff1-5ad0-8896-766ac93ad1b7` produced **13,805** feature rows, with label coverage
+of 11,912 / 9,583 / 8,351 / 7,151 / 6,471 at 30 / 60 / 90 / 120 / 180 minutes. Persistence
+test bikes MAE/RMSE was 0.314/0.833, 0.538/1.160, 0.755/1.494, 0.857/1.512 and
+1.259/1.944 respectively; dock metrics are recorded in `docs/INTEGRATION_TESTING.md`.
+XGBoost truthfully remained `insufficient_data` at every horizon because the training-origin
+span is below 168 hours. No artifact, model version or learned score was fabricated.
+
+**Benchmark:** Twenty sequential requests to each API boundary and Streamlit health all
+returned HTTP 200. Measured API p95 ranged from **21.8 ms** (`/models/metrics`) to
+**267.7 ms** (`/monitoring`); station-list p95 was 100.9 ms and recommendation p95 was
+52.9 ms. Streamlit-health p95 was 43.1 ms. One genuine three-document GBFS retrieval and
+normalization took **333.6 ms** and returned 86 metadata plus 86 status records. These are
+one-run local Intel Mac measurements, not load-test capacity or an SLO.
+
+**Coverage and tests:** The host suite with disposable PostgreSQL schemas passed
+**75 tests**. It covers source retry/downtime, valid/invalid/missing/stale/duplicate records,
+collector durability, Kafka delivery failures and producer-timeout recovery, chronological
+feature leakage prevention, all forecast/recommendation cases, endpoint 404/422/503 behavior,
+monitoring and dashboard contracts. The real Spark fixture suite passed schema parsing,
+invalid/missing data, normalization, watermark/deduplication and checkpoint restart. The
+separate persistence suite intentionally crashed after PostgreSQL commit but before Spark
+checkpoint, then passed replay/restart logical uniqueness. Ruff, Python compilation, every
+Compose profile, `git diff --check`, live container health and browser rendering were also
+verified. The sole warning is the existing Starlette `httpx` test-client deprecation.
+
+**Reproduce and limitations:** Full commands, environment and measurements are recorded in
+`docs/INTEGRATION_TESTING.md`. The independent collector remains running with
+`restart: unless-stopped`; monitor it with:
+
+```sh
+docker compose --profile collector ps collector
+docker compose exec -T collector python -m metrobike_intelligence.collector.status \
+  --database /var/lib/metrobike/observations.sqlite3 --max-age-seconds 180
+docker compose logs --tail=50 --no-color collector
+```
+
+Spark remains a bounded/on-demand checkpointed service, so PostgreSQL becomes stale again as
+the always-on collector advances. Kafka remains single-node local development infrastructure,
+and source downtime was tested with deterministic HTTP fixtures rather than disrupting the
+public service. Delivery is documented as at-least-once with idempotent event persistence,
+not exactly-once end to end.
+
+**Commit reference:** This status is included in
+`test: validate end-to-end data pipeline`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^test: validate end-to-end data pipeline$'`.
+
+**Next step:** Stop here. Await the user's Milestone 20 scope; do not start it in this
+session. Preserve all named volumes and the single healthy collector.

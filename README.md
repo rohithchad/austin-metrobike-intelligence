@@ -680,6 +680,26 @@ docker compose --profile api --profile dashboard ps api dashboard
 docker compose logs --tail=50 --no-color api dashboard
 ```
 
+## Comprehensive integration verification
+
+The Milestone 19 run exercises the real local chain from Austin GBFS through the collector,
+Kafka, Spark, PostgreSQL, leak-free features, baselines, FastAPI and Streamlit. It also has
+isolated coverage for invalid records, source failures, stale data, duplicate/replay,
+checkpoint recovery, leakage prevention, recommendation edge cases and API errors.
+
+Run the read-only HTTP and live-GBFS benchmark after starting the API and dashboard:
+
+```sh
+docker compose exec -T api python -m metrobike_intelligence.benchmark \
+  --api-url http://localhost:8000 --dashboard-url http://dashboard:8501 --samples 20
+```
+
+See [docs/INTEGRATION_TESTING.md](docs/INTEGRATION_TESTING.md) for the exact tested
+environment, command sequence, genuine event lineage, row counts, baseline metrics, latency
+measurements and explicit remaining limitations. Results are local observations, not SLOs;
+Spark remains an on-demand bounded job and XGBoost remains untrained until 168 hours of
+genuine training-origin history exists.
+
 ## Session convention
 
 Every future session begins by reading `PROJECT_STATUS.md`. A session completes exactly

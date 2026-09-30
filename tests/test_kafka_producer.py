@@ -32,6 +32,17 @@ class FailingProducer(SuccessfulProducer):
         on_delivery(RuntimeError("broker unavailable"), None)
 
 
+class TimeoutProducer(SuccessfulProducer):
+    def produce(self, topic, *, key, value, on_delivery) -> None:
+        self.messages.append({"topic": topic, "key": key, "value": value})
+
+    def flush(self, _: float) -> int:
+        return len(self.messages)
+
+    def purge(self, **_: object) -> None:
+        return None
+
+
 def _store_with_event(path: Path) -> SQLiteObservationStore:
     snapshot = _snapshot()
     store = SQLiteObservationStore(path)
@@ -102,3 +113,30 @@ def test_collector_keeps_durable_observation_when_publisher_is_unavailable(tmp_p
         assert collector.collect_once() == 30
         assert store.observation_count() == 1
         assert store.pending_kafka_event_count() == 1
+
+
+def test_delivery_timeout_recreates_managed_producer_for_next_retry(tmp_path: Path) -> None:
+    producers = [TimeoutProducer(), SuccessfulProducer()]
+    configurations = []
+
+    def factory(configuration):
+        configurations.append(configuration)
+        return producers[len(configurations) - 1]
+
+    with _store_with_event(tmp_path / "observations.sqlite3") as store:
+        publisher = KafkaObservationPublisher(
+            store,
+            "kafka:29092",
+            producer_factory=factory,
+            delivery_timeout_seconds=1,
+        )
+
+        failed = publisher.publish_pending()
+        recovered = publisher.publish_pending()
+
+        assert failed.failed == 1
+        assert failed.pending == 1
+        assert recovered.delivered == 1
+        assert recovered.pending == 0
+        assert len(configurations) == 2
+        assert configurations[1]["bootstrap.servers"] == "kafka:29092"

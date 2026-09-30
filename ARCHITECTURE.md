@@ -272,6 +272,26 @@ table. API middleware measures completed requests into a bounded process-local w
 adds a `Server-Timing` response header; the window resets on process restart. The Streamlit
 monitoring view renders all four states and consumes only FastAPI, just like the ride planner.
 
+## Integration verification and recovery
+
+End-to-end verification follows the same durable boundaries as production data. A genuine
+collector event is traceable by deterministic event ID from the SQLite outbox through a
+Kafka topic/partition/offset, accepted Parquet, a streaming receipt and PostgreSQL serving
+row. Structured Streaming checkpoints determine restart position. PostgreSQL uniqueness on
+event ID and Kafka coordinates makes a replay idempotent even when a process fails after its
+database commit but before Spark commits its checkpoint.
+
+Collector delivery remains decoupled from Kafka availability. Delivery failure leaves the
+outbox row pending; a producer-wide flush timeout also replaces the managed producer so an
+ordinary broker/container replacement does not strand a client on obsolete metadata. This
+is at-least-once delivery plus idempotent persistence, not exactly-once end to end.
+
+Live benchmarks are read-only and cover GBFS normalization, every FastAPI boundary used by
+Streamlit and Streamlit health. Invalid records, source downtime, stale states and deliberate
+crash/replay are exercised only in isolated fixtures or disposable database schemas. The
+complete matrix, environment, commands, genuine counts and one-run timings are in
+`docs/INTEGRATION_TESTING.md`.
+
 ## Repository layout
 
 ```

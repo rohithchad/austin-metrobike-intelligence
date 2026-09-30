@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,20 +34,15 @@ class KafkaObservationPublisher:
         bootstrap_servers: str,
         *,
         producer: Any | None = None,
+        producer_factory: Callable[[dict[str, Any]], Any] = Producer,
         delivery_timeout_seconds: float = 15.0,
     ) -> None:
         self.store = store
+        self.bootstrap_servers = bootstrap_servers
         self.delivery_timeout_seconds = delivery_timeout_seconds
-        self._producer = producer or Producer(
-            {
-                "bootstrap.servers": bootstrap_servers,
-                "client.id": "austin-metrobike-collector",
-                "acks": "all",
-                "enable.idempotence": True,
-                "retries": 10,
-                "delivery.timeout.ms": int(delivery_timeout_seconds * 1000),
-            }
-        )
+        self._producer_factory = producer_factory
+        self._managed_producer = producer is None
+        self._producer = producer if producer is not None else self._new_producer()
 
     def publish_pending(self, limit: int = 500) -> PublishResult:
         events = self.store.pending_kafka_events(limit)
@@ -60,6 +56,7 @@ class KafkaObservationPublisher:
         if remaining:
             for event in events:
                 outcomes.setdefault(event.event_id, "Kafka delivery timed out")
+            self._reset_managed_producer()
 
         delivered = 0
         failed = 0
@@ -84,6 +81,31 @@ class KafkaObservationPublisher:
 
     def close(self) -> None:
         self._producer.flush(self.delivery_timeout_seconds)
+
+    def _new_producer(self) -> Any:
+        return self._producer_factory(
+            {
+                "bootstrap.servers": self.bootstrap_servers,
+                "client.id": "austin-metrobike-collector",
+                "acks": "all",
+                "enable.idempotence": True,
+                "retries": 10,
+                "delivery.timeout.ms": int(self.delivery_timeout_seconds * 1000),
+            }
+        )
+
+    def _reset_managed_producer(self) -> None:
+        """Discard a timed-out client so a replaced broker is resolved on the next cycle."""
+        if not self._managed_producer:
+            return
+        stale_producer = self._producer
+        try:
+            stale_producer.purge(in_queue=True, in_flight=True, blocking=True)
+            stale_producer.poll(0)
+        except Exception:
+            LOGGER.warning("kafka_producer_purge_failed", exc_info=True)
+        self._producer = self._new_producer()
+        LOGGER.warning("kafka_producer_reset_after_timeout")
 
     def _produce(self, event: KafkaOutboxEvent, outcomes: dict[str, str | None]) -> None:
         def delivered(error: KafkaError | None, _: Message | None) -> None:

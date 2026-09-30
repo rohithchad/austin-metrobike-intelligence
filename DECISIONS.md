@@ -300,3 +300,23 @@ process-local window with per-route counts, errors, mean, p95 and maximum. Add `
 to responses. This is honest lightweight local instrumentation, not a durable SLO system;
 restart resets are explicit. Kafka watermark counts and Spark filesystem activity are also
 diagnostic evidence rather than end-to-end delivery guarantees.
+
+## ADR-024: Verify recovery at durable boundaries and report measured local evidence
+
+Treat Milestone 19 as a layered integration test, not a single optimistic smoke request.
+Exercise genuine GBFS, collector, Kafka, Spark, PostgreSQL, features, baselines, FastAPI and
+Streamlit in sequence, while keeping malformed and outage fixtures confined to disposable
+test state. Verify the hand-offs with source timestamps, event IDs, Kafka coordinates,
+checkpoint progress and database uniqueness rather than inferring success from container
+health alone.
+
+Keep the collector independent and durable during testing. If a long-lived Kafka producer
+times out after a broker replacement, purge that client and construct a new one on the next
+cycle so DNS/metadata are resolved again; leave every undelivered outbox row pending until a
+callback confirms delivery. This preserves at-least-once recovery and downstream event-ID
+idempotence without claiming end-to-end exactly-once semantics.
+
+Publish a reproducible, read-only HTTP benchmark that reports its sample count and measured
+mean/p50/p95/maximum. Record one-run results with the precise local environment and preserve
+unsupported states such as insufficient XGBoost history. These measurements diagnose the
+current workstation stack; they are neither load-test capacity nor an SLO.
