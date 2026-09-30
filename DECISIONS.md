@@ -236,8 +236,8 @@ margin as an uncalibrated heuristic.
 For pickup require installed/renting state and positive predicted bikes; for return require
 installed/returning state and positive predicted docks. Require two stored observations by
 default so a one-off record is not presented as established coverage. Rank eligible stations
-with fixed weights for distance (30%), risk (35%), inventory margin (25%) and freshness
-(10%), then break ties by distance and stable station ID. Return the three highest scores
+with fixed weights for distance (49%), risk (26%), inventory margin (18%) and freshness
+(7%), then break ties by distance and stable station ID. Return the three highest scores
 with the components stated in plain language and preserve exclusion counts for monitoring.
 
 ## ADR-021: Serve only durable facts through a typed, read-only API

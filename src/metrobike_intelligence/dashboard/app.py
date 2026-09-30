@@ -7,12 +7,14 @@ from datetime import datetime
 from html import escape
 from typing import Any
 
-import pydeck as pdk
+import folium
 import streamlit as st
+from streamlit_folium import st_folium
 
 from metrobike_intelligence.dashboard.client import DashboardAPI, DashboardAPIError
 from metrobike_intelligence.dashboard.view_models import (
     build_map_stations,
+    parse_map_click,
     recommendation_status_message,
 )
 
@@ -22,7 +24,6 @@ START_LOCATIONS = {
     "Speedway & 21st": (30.2839, -97.7363),
     "West Campus": (30.2860, -97.7460),
     "Downtown / Congress": (30.2672, -97.7431),
-    "Custom coordinates": None,
 }
 HORIZONS = (30, 60, 90, 120, 180)
 
@@ -84,9 +85,24 @@ def render() -> None:
             horizontal=True,
         )
         mode = "pickup" if mode_label.startswith("Pick") else "return"
-        location_name = st.selectbox("Starting location", tuple(START_LOCATIONS))
-        selected_location = START_LOCATIONS[location_name]
-        if selected_location is None:
+        location_method = st.selectbox(
+            "Starting location",
+            ("Click the map", *START_LOCATIONS, "Custom coordinates"),
+        )
+        if location_method == "Click the map":
+            selected_location = st.session_state.get("map_start_location")
+            if selected_location is None:
+                st.caption("Click anywhere on the map to choose your starting point.")
+            else:
+                latitude, longitude = selected_location
+                st.caption(f"Map selection: {latitude:.5f}, {longitude:.5f}")
+                if st.button("Clear map selection", width="stretch"):
+                    st.session_state.pop("map_start_location", None)
+                    st.session_state["map_revision"] = (
+                        int(st.session_state.get("map_revision", 0)) + 1
+                    )
+                    st.rerun()
+        elif location_method == "Custom coordinates":
             latitude = st.number_input(
                 "Latitude", min_value=-90.0, max_value=90.0, value=UT_AUSTIN[0], format="%.6f"
             )
@@ -97,7 +113,9 @@ def render() -> None:
                 value=UT_AUSTIN[1],
                 format="%.6f",
             )
+            selected_location = (latitude, longitude)
         else:
+            selected_location = START_LOCATIONS[location_method]
             latitude, longitude = selected_location
             st.caption(f"{latitude:.5f}, {longitude:.5f}")
         horizon = st.select_slider(
@@ -117,7 +135,6 @@ def render() -> None:
     try:
         with st.spinner("Loading genuine MetroBike observations and forecasts…"):
             health, stations, forecasts = load_station_data(api_base_url, horizon)
-            recommendations = load_recommendations(api_base_url, latitude, longitude, mode)
     except DashboardAPIError as error:
         st.error(str(error), icon="🚧")
         st.info(
@@ -134,10 +151,32 @@ def render() -> None:
 
     map_column, recommendation_column = st.columns((1.65, 1), gap="large")
     with map_column:
-        _map(map_stations, latitude, longitude, mode, horizon)
+        clicked_location = _map(
+            map_stations,
+            selected_location,
+            mode,
+            horizon,
+            allow_selection=location_method == "Click the map",
+        )
+        if location_method == "Click the map" and clicked_location is not None:
+            selected_location = clicked_location
+            st.session_state["map_start_location"] = clicked_location
         _legend(mode)
     with recommendation_column:
-        _recommendations(recommendations, mode)
+        if selected_location is None:
+            st.markdown("### Best at your arrival")
+            st.info("Select a starting location on the map to see nearby recommendations.")
+        else:
+            latitude, longitude = selected_location
+            try:
+                with st.spinner("Ranking stations for your arrival…"):
+                    recommendations = load_recommendations(
+                        api_base_url, latitude, longitude, mode
+                    )
+            except DashboardAPIError as error:
+                st.error(str(error), icon="🚧")
+            else:
+                _recommendations(recommendations, mode)
 
     st.divider()
     _station_explorer(map_stations, api_base_url, mode, horizon)
@@ -395,59 +434,64 @@ def _health_strip(health: dict[str, Any], station_count: int, forecast_count: in
 
 def _map(
     stations: list[dict[str, Any]],
-    latitude: float,
-    longitude: float,
+    selected_location: tuple[float, float] | None,
     mode: str,
     horizon: int,
-) -> None:
+    *,
+    allow_selection: bool,
+) -> tuple[float, float] | None:
     st.markdown(f"### Station map · {mode.title()} · +{horizon} min")
-    station_layer = pdk.Layer(
-        "ScatterplotLayer",
-        data=stations,
-        get_position="[longitude, latitude]",
-        get_fill_color="color",
-        get_radius="radius",
-        radius_min_pixels=7,
-        radius_max_pixels=15,
-        pickable=True,
-        stroked=True,
-        get_line_color=[255, 255, 255, 220],
-        line_width_min_pixels=2,
+    map_view = folium.Map(
+        location=selected_location or UT_AUSTIN,
+        zoom_start=13,
+        tiles="OpenStreetMap",
+        control_scale=True,
     )
-    origin_layer = pdk.Layer(
-        "ScatterplotLayer",
-        data=[{"latitude": latitude, "longitude": longitude}],
-        get_position="[longitude, latitude]",
-        get_fill_color=[37, 99, 235, 255],
-        get_radius=125,
-        radius_min_pixels=9,
-        radius_max_pixels=16,
-        stroked=True,
-        get_line_color=[255, 255, 255, 255],
-        line_width_min_pixels=3,
+    for station in stations:
+        color = _color_hex(station["color"])
+        tooltip = (
+            f"<b>{escape(str(station.get('name') or 'Unnamed station'))}</b><br>"
+            f"{escape(str(station['display_inventory_text']))}<br>"
+            f"{escape(str(station['estimate_source_label']))}<br>"
+            f"Observed: {station.get('bikes_available')} bikes · "
+            f"{station.get('docks_available')} docks<br>"
+            f"Freshness: {escape(str(station['freshness_label']))}"
+        )
+        folium.CircleMarker(
+            location=(station["latitude"], station["longitude"]),
+            radius=8,
+            color="#ffffff",
+            weight=2,
+            fill=True,
+            fill_color=color,
+            fill_opacity=0.9,
+            tooltip=folium.Tooltip(tooltip),
+        ).add_to(map_view)
+    if selected_location is not None:
+        folium.CircleMarker(
+            location=selected_location,
+            radius=10,
+            color="#ffffff",
+            weight=3,
+            fill=True,
+            fill_color="#2563eb",
+            fill_opacity=1,
+            tooltip="Your starting location",
+        ).add_to(map_view)
+    state = st_folium(
+        map_view,
+        key=f"station_map_{int(st.session_state.get('map_revision', 0))}",
+        height=570,
+        use_container_width=True,
+        returned_objects=["last_clicked"],
     )
-    tooltip = {
-        "html": (
-            "<b>{name}</b><br/>"
-            "{display_inventory_text}<br/>"
-            "{estimate_source_label}<br/>"
-            "Observed: {bikes_available} bikes · {docks_available} docks<br/>"
-            "Freshness: {freshness_label}"
-        ),
-        "style": {"backgroundColor": "#10243e", "color": "white"},
-    }
-    deck = pdk.Deck(
-        layers=[station_layer, origin_layer],
-        initial_view_state=pdk.ViewState(
-            latitude=UT_AUSTIN[0],
-            longitude=UT_AUSTIN[1],
-            zoom=12.6,
-            pitch=0,
-        ),
-        map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-        tooltip=tooltip,
-    )
-    st.pydeck_chart(deck, width="stretch", height=570)
+    if allow_selection:
+        return parse_map_click(state)
+    return selected_location
+
+
+def _color_hex(color: list[int]) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*color[:3])
 
 
 def _legend(mode: str) -> None:

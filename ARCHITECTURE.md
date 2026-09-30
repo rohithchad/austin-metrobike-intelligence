@@ -202,8 +202,8 @@ source observation is preferred. Until a genuine model exists, or when that fore
 stale or mismatched, the response explicitly labels its estimate as a persistence baseline.
 
 Pickup ranking considers predicted bikes and bike-shortage risk; return ranking considers
-predicted docks and full-station risk. Distance, inventory margin, source freshness and risk
-form a transparent deterministic score. Non-operational stations, inventory older than
+predicted docks and full-station risk. The deterministic score weights distance 49%, risk
+26%, inventory margin 18% and source freshness 7%. Non-operational stations, inventory older than
 180 seconds, stations with fewer than two recorded observations, predicted zero inventory,
 walks beyond the search radius, and arrivals beyond 180 minutes are excluded with counted
 reasons. The response contains at most three stations and explains distance, forecast
@@ -238,6 +238,8 @@ users reach it on port 8501 by default. Both presentation services restart indep
 PostgreSQL and the collector retain their own persistent lifecycles.
 
 The map uses genuine station latitude/longitude and a fixed UT Austin-centered initial view.
+An arbitrary map click can set the blue starting point; preset and custom-coordinate inputs
+remain optional. Recommendations are not requested or displayed until a start exists.
 Deterministic view models join the selected supported forecast horizon to station facts,
 prefer a fresh XGBoost row over a fresh persistence row, and ignore stale forecast rows. When
 no fresh forecast is available, marker inventory and color fall back to the latest observed

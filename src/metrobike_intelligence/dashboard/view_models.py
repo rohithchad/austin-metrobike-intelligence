@@ -130,6 +130,24 @@ def recommendation_status_message(payload: dict[str, Any]) -> tuple[str, str]:
     return "warning", messages.get(status, f"Recommendations are unavailable ({status}).")
 
 
+def parse_map_click(payload: object) -> tuple[float, float] | None:
+    """Extract and validate a latitude/longitude returned by the map component."""
+    if not isinstance(payload, dict):
+        return None
+    clicked = payload.get("last_clicked")
+    if not isinstance(clicked, dict):
+        return None
+    latitude = clicked.get("lat")
+    longitude = clicked.get("lng")
+    if not isinstance(latitude, (int, float)) or not isinstance(longitude, (int, float)):
+        return None
+    latitude = float(latitude)
+    longitude = float(longitude)
+    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        return None
+    return latitude, longitude
+
+
 def _is_operational(station: dict[str, Any], mode: str) -> bool:
     if not station.get("is_installed"):
         return False

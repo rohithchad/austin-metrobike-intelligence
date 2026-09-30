@@ -11,6 +11,7 @@ from metrobike_intelligence.dashboard.view_models import (
     MEDIUM_COLOR,
     build_map_stations,
     choose_forecast,
+    parse_map_click,
     recommendation_status_message,
 )
 
@@ -242,6 +243,16 @@ def test_dashboard_compose_service_connects_to_api() -> None:
     assert '"${STREAMLIT_SERVER_PORT:-8501}:8501"' in compose
     assert "http://localhost:8501/_stcore/health" in compose
     assert "pip install '.[dashboard]'" in dockerfile
+
+
+def test_map_click_coordinates_are_validated() -> None:
+    assert parse_map_click({"last_clicked": {"lat": 30.2849, "lng": -97.7341}}) == (
+        30.2849,
+        -97.7341,
+    )
+    assert parse_map_click({"last_clicked": None}) is None
+    assert parse_map_click({"last_clicked": {"lat": 91, "lng": -97.7}}) is None
+    assert parse_map_click({"last_clicked": {"lat": "30.2", "lng": -97.7}}) is None
 
 
 def test_mock_payload_is_serializable_for_documented_contract() -> None:

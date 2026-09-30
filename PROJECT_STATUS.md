@@ -1079,3 +1079,31 @@ green/amber/red markers and fresh recommendations.
 **Commit reference:** This status is included in `fix: ignore stale forecasts on station
 map`; resolve its immutable hash with
 `git log -1 --format=%H --grep='^fix: ignore stale forecasts on station map$'`.
+
+## Post-Milestone 20 — Map-selected trip origin and distance-first ranking
+
+**Status:** Complete. The ride planner now begins without an assumed starting point. The
+default `Click the map` mode accepts an arbitrary map click, stores the validated coordinate
+for the browser session, displays it as the blue origin marker, and provides a clear action.
+Preset Austin locations and custom coordinates remain available.
+
+**Conditional recommendations:** `Best at your arrival` displays only a prompt and makes no
+recommendation request until a start exists. After selection, the genuine API response is
+loaded and the top three are rendered. The map moved from PyDeck to Folium's interactive
+Streamlit component because PyDeck selection reports existing objects but not arbitrary
+background coordinates. OpenStreetMap tiles require no project API key.
+
+**Ranking policy:** Distance now contributes **49%** of the deterministic score. The other
+weights were redistributed to risk **26%**, inventory margin **18%**, and freshness **7%**,
+preserving a total of 100%. Every recommendation's explanation exposes those exact weights.
+
+**Verification:** The PostgreSQL-backed suite passed **79 tests** with the one existing
+Starlette/httpx deprecation warning; Ruff and diff checks passed. Rebuilt API and dashboard
+containers were healthy. In the live browser, the initial view showed no recommendations;
+clicking the map selected `30.29077, -97.74755`, added the clear control and blue origin,
+and returned three genuine recommendations. The first was W 23rd/San Gabriel at 451 metres,
+and its expanded explanation reported the 49/26/18/7 score weights.
+
+**Commit reference:** This status is included in `feat: select trip origin from map`; resolve
+its immutable hash with
+`git log -1 --format=%H --grep='^feat: select trip origin from map$'`.

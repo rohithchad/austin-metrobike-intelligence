@@ -24,6 +24,10 @@ DEFAULT_MAX_FORECAST_AGE_SECONDS = 180
 DEFAULT_MAX_ARRIVAL_MINUTES = max(HORIZONS)
 DEFAULT_HORIZON_TOLERANCE_MINUTES = 15
 DEFAULT_MINIMUM_OBSERVATIONS = 2
+DISTANCE_WEIGHT = 0.49
+RISK_WEIGHT = 0.26
+INVENTORY_WEIGHT = 0.18
+FRESHNESS_WEIGHT = 0.07
 SHORTAGE_THRESHOLD = 1
 
 
@@ -228,10 +232,10 @@ def recommend_stations(
         inventory_score = min(1.0, estimate.predicted_inventory / 5.0)
         freshness_score = max(0.0, 1.0 - source_age / max_source_age_seconds)
         score = (
-            0.30 * distance_score
-            + 0.35 * (1.0 - estimate.risk)
-            + 0.25 * inventory_score
-            + 0.10 * freshness_score
+            DISTANCE_WEIGHT * distance_score
+            + RISK_WEIGHT * (1.0 - estimate.risk)
+            + INVENTORY_WEIGHT * inventory_score
+            + FRESHNESS_WEIGHT * freshness_score
         )
         arrival_at = requested_at + _minutes(walk_minutes)
         risk_label = (
@@ -265,8 +269,8 @@ def recommend_stations(
                     f"{risk_label.replace('_', ' ')} {estimate.risk:.2f} via "
                     f"{estimate.risk_method}",
                     f"inventory feed is {source_age} seconds old",
-                    f"ranking score {score:.3f} combines distance 30%, risk 35%, "
-                    "inventory 25%, and freshness 10%",
+                    f"ranking score {score:.3f} combines distance 49%, risk 26%, "
+                    "inventory 18%, and freshness 7%",
                 ),
             )
         )

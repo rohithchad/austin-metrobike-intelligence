@@ -24,7 +24,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dashboard = [
+  "folium>=0.19,<1.0",
   "streamlit>=1.64,<2.0",
+  "streamlit-folium>=0.24,<1.0",
   "pydeck>=0.9,<1.0",
 ]
 pipeline = [

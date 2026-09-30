@@ -9,6 +9,10 @@ from psycopg import sql
 from metrobike_intelligence.api.main import app, get_database_connection
 from metrobike_intelligence.ml.baselines import publish_persistence_forecasts
 from metrobike_intelligence.recommendations import (
+    DISTANCE_WEIGHT,
+    FRESHNESS_WEIGHT,
+    INVENTORY_WEIGHT,
+    RISK_WEIGHT,
     ForecastEstimate,
     RecommendationMode,
     StationCandidate,
@@ -63,10 +67,27 @@ def test_distance_and_walking_estimate_are_realistic_and_deterministic() -> None
     assert minutes == 16
 
 
+def test_recommendation_weights_prioritize_distance_and_sum_to_one() -> None:
+    assert DISTANCE_WEIGHT == 0.49
+    assert (DISTANCE_WEIGHT + RISK_WEIGHT + INVENTORY_WEIGHT + FRESHNESS_WEIGHT) == 1.0
+
+    result = recommend_stations(
+        (candidate("s1", latitude_offset=0.001),),
+        user_latitude=USER_LATITUDE,
+        user_longitude=USER_LONGITUDE,
+        mode="pickup",
+        requested_at=NOW,
+    )
+
+    assert "distance 49%, risk 26%, inventory 18%, and freshness 7%" in (
+        result.recommendations[0].explanations[-1]
+    )
+
+
 def test_pickup_returns_top_three_with_model_and_labeled_baselines() -> None:
     model_station = candidate(
         "s1",
-        latitude_offset=0.012,
+        latitude_offset=0.009,
         bikes=2,
         forecasts=(
             ForecastEstimate(
