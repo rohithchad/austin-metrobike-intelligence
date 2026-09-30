@@ -535,9 +535,20 @@ def _map(
             icon=folium.Icon(color="red", icon="map-marker", prefix="fa"),
             tooltip="Your starting location",
         ).add_to(map_view)
+    map_key = _map_component_key(
+        selected_location,
+        selected_station_id,
+        mode,
+        horizon,
+        allow_selection=allow_selection,
+    )
+
+    def commit_current_map_origin() -> None:
+        _commit_map_origin(map_key)
+
     state = st_folium(
         map_view,
-        key=f"station_map_{int(st.session_state.get('map_revision', 0))}",
+        key=map_key,
         height=570,
         use_container_width=True,
         returned_objects=[
@@ -545,6 +556,7 @@ def _map(
             "last_object_clicked",
             "last_object_clicked_count",
         ],
+        on_change=commit_current_map_origin if allow_selection else None,
     )
     station_click = parse_station_click(state, stations)
     if allow_selection:
@@ -554,6 +566,36 @@ def _map(
 
 def _color_hex(color: list[int]) -> str:
     return "#{:02x}{:02x}{:02x}".format(*color[:3])
+
+
+def _map_component_key(
+    selected_location: tuple[float, float] | None,
+    selected_station_id: str | None,
+    mode: str,
+    horizon: int,
+    *,
+    allow_selection: bool,
+) -> str:
+    revision = int(st.session_state.get("map_revision", 0))
+    location_token = (
+        "unset"
+        if selected_location is None
+        else f"{selected_location[0]:.6f}_{selected_location[1]:.6f}"
+    )
+    station_token = selected_station_id or "none"
+    selection_token = "selectable" if allow_selection else "fixed"
+    return (
+        f"station_map_{revision}_{mode}_{horizon}_{selection_token}_"
+        f"{location_token}_{station_token}"
+    )
+
+
+def _commit_map_origin(map_key: str) -> None:
+    """Persist a map origin before Streamlit starts the component-triggered rerun."""
+    map_state = st.session_state.get(map_key)
+    clicked_location = parse_map_click(map_state)
+    if clicked_location is not None:
+        st.session_state["map_start_location"] = clicked_location
 
 
 def _legend(mode: str) -> None:
@@ -615,9 +657,6 @@ def _recommendations(
             """,
             unsafe_allow_html=True,
         )
-        with st.expander("Why this rank"):
-            for explanation in item.get("explanations", []):
-                st.write(f"• {explanation}")
     return None
 
 

@@ -1209,3 +1209,22 @@ three compact recommendations beside the map with no address pin icons. Selectin
 **Commit reference:** This status is included in `fix: refine recommendation layout and station details`;
 resolve its immutable hash with
 `git log -1 --format=%H --grep='^fix: refine recommendation layout and station details$'`.
+
+## Post-Milestone 20 — Reliable first-interaction origin updates
+
+**Status:** Complete. The `Why this rank` expanders were removed from the rider-facing
+recommendation list. Preset locations and map-origin double-clicks now commit their selected
+coordinates before the Streamlit component rerun begins. The rendered map identity includes
+the active origin, station selection, forecast horizon, mode, and selection mode, preventing
+an earlier component instance from briefly restoring stale state.
+
+**Verification:** The dashboard-focused suite passed **13 tests**, and the full
+PostgreSQL-backed suite passed **82 tests** with the one existing Starlette/httpx deprecation
+warning; Ruff and diff checks passed. In the rebuilt live dashboard, the first selection of
+`UT Tower` worked, the first subsequent selection of `West Campus` worked, and one double-click
+after clearing the origin immediately stored `30.28486, -97.73403`, displayed the red marker,
+and loaded three genuine recommendations. No rank expanders remained in the live view.
+
+**Commit reference:** This status is included in `fix: make map origin updates reliable`;
+resolve its immutable hash with
+`git log -1 --format=%H --grep='^fix: make map origin updates reliable$'`.

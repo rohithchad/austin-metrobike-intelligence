@@ -325,7 +325,11 @@ def test_dashboard_rerenders_when_map_selection_changes() -> None:
     assert 'key=f"deselect_station_{station[\'station_id\']}"' in source
     assert 'f"#{item[\'rank\']} · {item[\'name\']}"' in source
     assert 'f"📍 #{item[\'rank\']}' not in source
+    assert 'st.expander("Why this rank")' not in source
     assert "Double-click an empty area of the map" in source
+    assert "on_change=commit_current_map_origin if allow_selection else None" in source
+    assert 'st.session_state["map_start_location"] = clicked_location' in source
+    assert 'else f"{selected_location[0]:.6f}_{selected_location[1]:.6f}"' in source
     assert 'key="station_explorer_label"' in source
     assert 'st.session_state["station_explorer_label"] = selected_label' in source
 
