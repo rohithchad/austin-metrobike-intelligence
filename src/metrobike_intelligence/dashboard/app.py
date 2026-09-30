@@ -150,7 +150,7 @@ def render() -> None:
         )
         st.stop()
 
-    _health_strip(health, len(stations), len(forecasts))
+    _health_strip(health, len(forecasts))
     map_stations = build_map_stations(stations, forecasts, mode=mode, horizon_minutes=horizon)
     if not map_stations:
         st.warning("No stations with genuine coordinates are available from the API.")
@@ -466,15 +466,14 @@ def _header() -> None:
     )
 
 
-def _health_strip(health: dict[str, Any], station_count: int, forecast_count: int) -> None:
+def _health_strip(health: dict[str, Any], forecast_count: int) -> None:
     latest = _format_timestamp(health.get("latest_source_observation_at"))
     latest_display = f"{latest[11:16]} UTC" if len(latest) >= 16 else latest
     freshness = str(health.get("data_freshness", "unavailable"))
-    columns = st.columns(4)
-    columns[0].metric("Map stations", station_count)
-    columns[1].metric("Available estimates", forecast_count)
-    columns[2].metric("Live data", freshness.title())
-    columns[3].metric("Updated", latest_display)
+    columns = st.columns(3)
+    columns[0].metric("Available estimates", forecast_count)
+    columns[1].metric("Live data", freshness.title())
+    columns[2].metric("Updated", latest_display)
     if freshness == "stale":
         st.warning(
             f"PostgreSQL station inventory is stale (latest source {latest}). "
@@ -853,7 +852,7 @@ def _inject_styles() -> None:
         .legend span { display:flex; align-items:center; gap:.35rem; }
         .legend i { width:11px; height:11px; display:inline-block; border-radius:50%; }
         .recommendation-summary { display:flex; justify-content:space-between; gap:.75rem;
-                                  margin:.2rem .15rem .25rem; color:#334155; font-size:.82rem; }
+                                  margin:.2rem .15rem 1rem; color:#334155; font-size:.82rem; }
         .recommendation-summary span { color:#64748b; text-align:right; }
         </style>
         """,

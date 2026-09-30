@@ -1228,3 +1228,19 @@ and loaded three genuine recommendations. No rank expanders remained in the live
 **Commit reference:** This status is included in `fix: make map origin updates reliable`;
 resolve its immutable hash with
 `git log -1 --format=%H --grep='^fix: make map origin updates reliable$'`.
+
+## Post-Milestone 20 — Recommendation spacing and rider metrics
+
+**Status:** Complete. The recommendation list now adds a full rem of vertical separation
+after each station summary so the three choices are easier to scan without exceeding the map
+height. The rider health strip no longer displays the total `Map stations` count; it retains
+only available estimates, live-data freshness, and the latest update time.
+
+**Verification:** The dashboard-focused suite passed **13 tests**, and the full
+PostgreSQL-backed suite passed **82 tests** with the one existing Starlette/httpx deprecation
+warning; Ruff and diff checks passed. The rebuilt live dashboard displayed the three-metric
+health strip and visibly separated recommendation choices for a `UT Tower` start.
+
+**Commit reference:** This status is included in `style: improve recommendation spacing`;
+resolve its immutable hash with
+`git log -1 --format=%H --grep='^style: improve recommendation spacing$'`.
