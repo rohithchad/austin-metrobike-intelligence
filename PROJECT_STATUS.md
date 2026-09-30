@@ -1244,3 +1244,18 @@ health strip and visibly separated recommendation choices for a `UT Tower` start
 **Commit reference:** This status is included in `style: improve recommendation spacing`;
 resolve its immutable hash with
 `git log -1 --format=%H --grep='^style: improve recommendation spacing$'`.
+
+## Post-Milestone 20 — Recommendation dividers
+
+**Status:** Complete. Recommendation metrics remain below their corresponding station button.
+Subtle one-pixel divider lines now separate recommendation one from two and two from three,
+improving scanability without adding a divider after the final option.
+
+**Verification:** The dashboard-focused suite passed **13 tests**, and the full
+PostgreSQL-backed suite passed **82 tests** with the one existing Starlette/httpx deprecation
+warning; Ruff and diff checks passed. Live verification with a `UT Tower` start displayed
+three genuine recommendations with exactly two dividers and preserved the button-first order.
+
+**Commit reference:** This status is included in `style: separate station recommendations`;
+resolve its immutable hash with
+`git log -1 --format=%H --grep='^style: separate station recommendations$'`.

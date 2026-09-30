@@ -636,7 +636,8 @@ def _recommendations(
         st.info("No eligible recommendation can be made from the current genuine records.")
         return None
     noun = "bikes" if mode == "pickup" else "docks"
-    for item in recommendations[:3]:
+    visible_recommendations = recommendations[:3]
+    for index, item in enumerate(visible_recommendations):
         station_id = str(item["station_id"])
         source = _source_badge(str(item.get("forecast_source")))
         if st.button(
@@ -656,6 +657,8 @@ def _recommendations(
             """,
             unsafe_allow_html=True,
         )
+        if index < len(visible_recommendations) - 1:
+            st.markdown('<hr class="recommendation-divider">', unsafe_allow_html=True)
     return None
 
 
@@ -852,8 +855,10 @@ def _inject_styles() -> None:
         .legend span { display:flex; align-items:center; gap:.35rem; }
         .legend i { width:11px; height:11px; display:inline-block; border-radius:50%; }
         .recommendation-summary { display:flex; justify-content:space-between; gap:.75rem;
-                                  margin:.2rem .15rem 1rem; color:#334155; font-size:.82rem; }
+                                  margin:.2rem .15rem .25rem; color:#334155; font-size:.82rem; }
         .recommendation-summary span { color:#64748b; text-align:right; }
+        .recommendation-divider { border:0; border-top:1px solid #d7dde5;
+                                  margin:.8rem .1rem .75rem; }
         </style>
         """,
         unsafe_allow_html=True,
