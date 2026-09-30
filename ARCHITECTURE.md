@@ -324,8 +324,10 @@ operations must never use `docker compose down -v`.
 
 Containers use Compose DNS names (`postgres:5432`, `kafka:29092`, and `api:8000`);
 host tools use the published localhost ports. The local KRaft broker has replication factor
-one and Spark persistence remains a bounded/on-demand process, so this is a reproducible
-development deployment rather than a high-availability production topology.
+one. Spark transformation and PostgreSQL persistence run as separate continuously supervised
+Compose services with 30-second triggers, durable checkpoints, and
+`restart: unless-stopped`. This remains a reproducible single-machine development
+deployment rather than a high-availability production topology.
 
 GitHub Actions exercises Python 3.12 with an ephemeral PostgreSQL 16 service. It runs the
 complete test suite, Ruff, bytecode compilation, all-profile Compose validation, and tracked

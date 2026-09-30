@@ -96,6 +96,7 @@ services:
     volumes:
       - spark-state:/state
       - spark-ivy:/tmp/ivy
+    restart: unless-stopped
     stop_grace_period: 45s
     depends_on:
       kafka:
@@ -118,10 +119,13 @@ services:
     volumes:
       - spark-state:/state
       - spark-ivy:/tmp/ivy
+    restart: unless-stopped
     stop_grace_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
+      spark:
+        condition: service_started
 
   migrate:
     build: .

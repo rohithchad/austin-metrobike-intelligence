@@ -342,3 +342,18 @@ behavior and measured local timings may be reported with dates and scope. Do not
 the upstream trip dataset as fully ingested, the bounded Spark job as continuous, idempotent
 at-least-once delivery as exactly once, or the implemented XGBoost pipeline as a trained
 production model until genuine history passes the 168-hour gate.
+
+## ADR-026: Keep the serving path fresh with supervised continuous Spark services
+
+Run the Kafka-to-Parquet transformation and Parquet-to-PostgreSQL persistence jobs as
+separate background Compose services using their existing 30-second processing-time
+triggers. Give both `restart: unless-stopped`, retain their independent checkpoints in
+`spark-state`, and start persistence only after PostgreSQL is healthy and the transformation
+service has started. This replaces the Milestone 20 operational choice to leave Spark
+bounded/on-demand; `--available-now` remains a maintenance and deterministic-test mode only.
+
+The two services deliberately preserve the established at-least-once plus idempotent-sink
+guarantee. Never run bounded copies concurrently with the continuous services because they
+would contend for the same checkpoint directories. Continuous here means supervised while
+Docker Desktop is available, not multi-node availability. Budget at least 7 GB to Docker
+Desktop for Kafka, PostgreSQL, both Spark drivers, the collector, API, and dashboard.

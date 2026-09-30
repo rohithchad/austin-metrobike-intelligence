@@ -4,6 +4,10 @@ Milestone 19 verifies the implemented system as a chain of real boundaries, whil
 synthetic invalid and failure cases out of production topics and tables. Measurements below
 are observations from one local run on 2026-09-29/30, not service-level guarantees.
 
+> Historical note: this document records the bounded Milestone 19 verification run. After
+> Milestone 20, the user elected to run the same checkpointed Spark transformation and
+> persistence jobs continuously under Compose supervision; see README and ADR-026.
+
 ## Tested environment
 
 - Host: macOS 15.7.7 (24G720), Intel `x86_64`

@@ -10,9 +10,10 @@ before attempting delivery, validates and streams events through Kafka and Spark
 curated PostgreSQL data through FastAPI, and renders a location-aware Streamlit map. It also
 builds leak-free multi-horizon forecasting datasets and evaluates honest baselines.
 
-> **Current truth (verified 2026-09-29/30):** the live collector is healthy, but Spark is a
-> bounded/on-demand job, so PostgreSQL can trail the collector. Persistence baselines are
-> evaluated and served. XGBoost code is complete, but no production model was trained
+> **Current truth (verified 2026-09-30):** the live collector, Spark transformation job, and
+> PostgreSQL persistence job run continuously under Docker Compose with durable checkpoints
+> and automatic restart. Persistence baselines are evaluated and served. XGBoost code is
+> complete, but no production model was trained
 > because the genuine training-origin span was below the required 168 hours. The UI marks
 > stale data and suppresses unsafe recommendations instead of inventing current predictions.
 
@@ -35,7 +36,8 @@ builds leak-free multi-horizon forecasting datasets and evaluates honest baselin
 - [x] Typed FastAPI endpoints, OpenAPI documentation, latency instrumentation, and monitoring
 - [x] Streamlit ride planner and pipeline-monitoring views backed only by the API
 - [x] Recovery/integration tests, reproducible benchmarks, and GitHub Actions CI
-- [ ] Always-running Spark persistence and a trained, validated production XGBoost model
+- [x] Continuously supervised Spark transformation and PostgreSQL persistence services
+- [ ] A trained, validated production XGBoost model
 - [ ] Multi-node resilience, cloud deployment, authentication, and production observability
 
 ## Architecture
@@ -79,8 +81,8 @@ does not claim end-to-end exactly-once semantics.
 | Quality | Pytest, Ruff, Docker Compose, GitHub Actions |
 
 The Compose limits are designed for a practical Intel Mac: Kafka uses 1 CPU and 1 GB,
-Spark uses 2 CPUs and 2 GB, the API uses 0.5 CPU and 512 MB, and Streamlit uses 1 CPU and
-1 GB. Allocate at least 5 GB to Docker Desktop when running Spark with the full stack.
+each Spark service uses 2 CPUs and 2 GB, the API uses 0.5 CPU and 512 MB, and Streamlit
+uses 1 CPU and 1 GB. Allocate at least 7 GB to Docker Desktop for the continuous full stack.
 
 ## Product screenshot
 
@@ -109,6 +111,10 @@ docker compose --profile streaming up -d --wait postgres kafka
 docker compose --profile database run --rm migrate
 docker compose --profile streaming run --rm kafka-init
 
+# Start continuous Spark transformation and PostgreSQL persistence.
+docker compose --profile streaming --profile processing \
+  up -d --build spark spark-persist
+
 # Start exactly one collector plus the API and UI.
 docker compose --profile collector --profile api --profile dashboard \
   up -d --build --wait collector api dashboard
@@ -134,7 +140,7 @@ curl -fsS http://localhost:8501/_stcore/health
 Stop services without deleting history:
 
 ```sh
-docker compose stop dashboard api collector kafka postgres
+docker compose stop dashboard api spark-persist spark collector kafka postgres
 ```
 
 Never add `-v` to a routine `docker compose down`: that option deletes the named volumes.
@@ -142,8 +148,19 @@ Do not run a host collector against the same database while the Compose collecto
 
 ## Streaming, features, and forecasting
 
-Spark is checkpointed and restart-safe, but intentionally runs as a bounded job in this
-local portfolio deployment:
+Spark transformation and PostgreSQL persistence run continuously in the background with
+30-second triggers, durable checkpoints, and `restart: unless-stopped`:
+
+```sh
+docker compose --profile streaming --profile processing \
+  up -d --build spark spark-persist
+docker compose --profile streaming --profile processing ps spark spark-persist
+docker compose --profile streaming --profile processing \
+  logs --tail=100 --no-color spark spark-persist
+```
+
+For a stopped continuous stack, the same checkpointed jobs can still perform a bounded
+maintenance catch-up:
 
 ```sh
 docker compose --profile streaming --profile processing run --rm --no-deps spark \
@@ -326,9 +343,12 @@ Docker Desktop does not receive the container exit event, restart Docker Desktop
 then repeat the normal `up -d --wait` commands. Named volumes survive an ordinary engine
 restart; do not use `down -v`.
 
-**PostgreSQL is stale while the collector is fresh.** This is expected after new collection
-because Spark is bounded. Run the two `--available-now` commands above, then rebuild features
-and republish baselines if required.
+**PostgreSQL is stale while the collector is fresh.** Verify both continuous services with
+`docker compose --profile streaming --profile processing ps spark spark-persist` and inspect
+their logs. Restore them with
+`docker compose --profile streaming --profile processing up -d spark spark-persist`.
+They resume from durable checkpoints; do not run bounded maintenance commands concurrently
+with these services.
 
 **The map shows no recommendations.** Inspect `/monitoring`. Closed, unavailable, stale,
 too-distant, or unsupported-horizon stations are intentionally excluded. The application
@@ -369,8 +389,9 @@ These implementation-backed résumé statements are supportable:
   Compose, credential, artifact, and file-size checks.
 
 The following claims are **not** supported: a production-trained XGBoost model, exactly-once
-end-to-end delivery, millions of trips ingested, a continuously running Spark topology,
-multi-node/high-availability infrastructure, cloud deployment, or production SLOs.
+end-to-end delivery, millions of trips ingested, multi-node/high-availability infrastructure,
+cloud deployment, or production SLOs. Continuous Spark is supported only for this supervised
+single-machine Compose deployment.
 
 ## Repository map and project convention
 
@@ -396,8 +417,8 @@ handoff commands are in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 - Genuine history was still too short for the 168-hour XGBoost training gate; only persistence
   and rolling-average baselines have evaluated metrics.
-- Spark processing and PostgreSQL persistence are bounded/on-demand, so serving records can
-  be stale while the independent collector is healthy.
+- Continuous Spark processing depends on Docker Desktop and local machine resources; after a
+  restart or failure, PostgreSQL may be briefly stale while checkpoints catch up.
 - Kafka and PostgreSQL are single-node development services; Kafka has replication factor 1.
 - Delivery is at least once with idempotent sinks, not exactly once end to end.
 - The historical-trip verification is a 600-row incremental sample, not the 2.9-million-row

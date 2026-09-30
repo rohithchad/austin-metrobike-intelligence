@@ -1004,3 +1004,52 @@ collection without deleting volumes. Before claiming learned-model readiness, le
 source history exceed the 168-hour gate, run bounded Spark persistence, rebuild features,
 train/evaluate XGBoost chronologically, and accept it only if genuine holdout evidence
 supports the promotion.
+
+## Post-Milestone 20 — Continuous serving-path operation
+
+**Status:** Complete. At the user's request, the existing checkpointed Spark transformation
+and PostgreSQL persistence jobs now run continuously as supervised Docker Compose services
+instead of requiring periodic bounded catch-up commands.
+
+**Delivered:** Both `spark` and `spark-persist` use their existing 30-second triggers,
+shared durable `spark-state` archive/checkpoints, 2 GB / 2 CPU resource limits and
+`restart: unless-stopped`. Persistence starts after PostgreSQL is healthy and the
+transformation service has started. Bounded `--available-now` execution remains available
+for maintenance and deterministic checks, but must never run concurrently against the same
+checkpoints. README, architecture, integration-history notes and ADR-026 now describe the
+continuous single-machine operating model and its 7 GB Docker Desktop budget.
+
+**Genuine verification:** The services resumed the existing checkpoints, caught up the
+four-hour Kafka/Parquet backlog without resetting state, and kept processing after an
+ordinary restart of both containers. At the post-restart verification snapshot, the
+collector was available with **17,607 observations** and zero Kafka backlog; Kafka was
+available with **17,501 retained messages**; Spark was available with a current checkpoint;
+and PostgreSQL was available with **17,543 observations, 17,443 streaming receipts, 86 fresh
+stations, 51-second source age and 42-second collector lag**.
+
+The genuine pickup recommendation request near UT Austin returned `status=ok`, 22 nearby
+stations, 11 eligible stations and three ranked results. W 22nd/Pearl ranked first with six
+observed bikes and an estimated 11-minute walk, followed by W 28th/Rio Grande and
+W 23rd/San Gabriel. All were explicitly labeled as current-inventory persistence baselines;
+no learned forecast was implied.
+
+**Tests:** Full PostgreSQL-backed suite: **76 passed, 1 existing Starlette/httpx deprecation
+warning in 12.92 seconds**. Ruff, Python compilation, every Compose profile, diff checks,
+restart-policy inspection, checkpoint recovery, live monitoring freshness, zero Kafka
+backlog and the genuine recommendation endpoint passed.
+
+**Commit reference:** This status is included in
+`ops: run Spark persistence continuously`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^ops: run Spark persistence continuously$'`.
+
+**Operations:** Keep Docker Desktop running and leave exactly one instance of each service.
+Monitor with:
+
+```sh
+docker compose --profile streaming --profile processing ps spark spark-persist
+docker compose --profile streaming --profile processing logs --tail=100 spark spark-persist
+curl -fsS http://localhost:8000/monitoring | python -m json.tool
+```
+
+Stop here. Do not run bounded Spark jobs while these continuous services are active. XGBoost
+still requires sufficient genuine history and chronological evaluation before promotion.
