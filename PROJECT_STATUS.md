@@ -1123,11 +1123,12 @@ available because only the map-level origin listener is replaced.
 **Tests and live verification:** The PostgreSQL-backed suite passed **80 tests** with the
 one existing Starlette/httpx deprecation warning; Ruff and diff checks passed. The rendered
 map regression test confirms double-click zoom is disabled, the ordinary click listener is
-removed, and the explicit double-click channel is installed. In the rebuilt live dashboard,
-an ordinary click left the origin unset and recommendations hidden. A true double-click at
-`30.28353, -97.73243` placed the red pin and displayed three genuine recommendations; the
-first was W 22nd/Pearl at 1,693 metres. The post-rerender map retained the selected origin
-without retaining a double-click zoom change.
+removed, and the double-click channel restores the pre-gesture zoom before forwarding the
+selected coordinate. In the rebuilt live dashboard,
+an ordinary click left the origin unset and recommendations hidden. A true double-click on
+open map space selected `30.25314, -97.73399`, placed the red pin, and displayed three genuine
+recommendations; the first was Nash Hernandez/East @ RBJ South at 157 metres. The map scale
+remained `1 km / 1 mi` throughout the selection.
 
 **Commit reference:** This status is included in `fix: require double-click for map origin`;
 resolve its immutable hash with

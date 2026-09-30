@@ -265,7 +265,10 @@ def test_map_selector_reserves_double_click_for_start_location() -> None:
 
     assert '"doubleClickZoom": false' in rendered
     assert 'map.off("click")' in rendered
+    assert 'document.addEventListener("click"' in rendered
+    assert "map.getContainer().contains(event.target)" in rendered
     assert 'map.on("dblclick"' in rendered
+    assert "map.setZoom(zoomBeforeDoubleClick, {animate: false})" in rendered
     assert "window.Streamlit.setComponentValue(selected)" in rendered
 
 

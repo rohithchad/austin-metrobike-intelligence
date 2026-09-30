@@ -13,7 +13,14 @@ class DoubleClickStartSelector(MacroElement):
             const map = {{ this._parent.get_name() }};
             map.off("click");
             map.doubleClickZoom.disable();
+            let zoomBeforeDoubleClick = map.getZoom();
+            document.addEventListener("click", function (event) {
+                if (map.getContainer().contains(event.target)) {
+                    zoomBeforeDoubleClick = map.getZoom();
+                }
+            }, true);
             map.on("dblclick", function (event) {
+                map.setZoom(zoomBeforeDoubleClick, {animate: false});
                 const selected = {
                     last_clicked: {
                         lat: event.latlng.lat,
