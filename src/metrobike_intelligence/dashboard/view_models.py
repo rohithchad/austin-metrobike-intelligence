@@ -131,7 +131,7 @@ def recommendation_status_message(payload: dict[str, Any]) -> tuple[str, str]:
 
 
 def parse_map_click(payload: object) -> tuple[float, float] | None:
-    """Extract and validate a latitude/longitude returned by the map component."""
+    """Extract and validate a double-click latitude/longitude from the map component."""
     if not isinstance(payload, dict):
         return None
     clicked = payload.get("last_clicked")

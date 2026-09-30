@@ -238,8 +238,9 @@ users reach it on port 8501 by default. Both presentation services restart indep
 PostgreSQL and the collector retain their own persistent lifecycles.
 
 The map uses genuine station latitude/longitude and a fixed UT Austin-centered initial view.
-An arbitrary map click can set the blue starting point; preset and custom-coordinate inputs
-remain optional. Recommendations are not requested or displayed until a start exists.
+An arbitrary map double-click can set the pin-shaped starting point; default double-click
+zoom is disabled, while preset and custom-coordinate inputs remain optional. Recommendations
+are not requested or displayed until a start exists.
 Deterministic view models join the selected supported forecast horizon to station facts,
 prefer a fresh XGBoost row over a fresh persistence row, and ignore stale forecast rows. When
 no fresh forecast is available, marker inventory and color fall back to the latest observed

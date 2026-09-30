@@ -195,8 +195,8 @@ Pickup and return recommendations compute Haversine distance from the rider, est
 walking time at 4.8 km/h, map arrival time to the supported forecast horizon, and filter
 closed, unavailable, stale, too-distant, or unsupported stations. Eligible stations are
 ranked with fixed weights for distance (49%), shortage/full risk (26%), inventory margin
-(18%), and freshness (7%). In the dashboard, click anywhere on the map to set the blue
-starting point, or use a preset/custom coordinate; recommendations remain hidden until a
+(18%), and freshness (7%). In the dashboard, double-click anywhere on the map to place the
+starting-point pin, or use a preset/custom coordinate; recommendations remain hidden until a
 starting point exists. The API returns at most three stations with the distance,
 estimated walk, forecast lineage, predicted arrival inventory, risk, and plain-language
 ranking explanation. When genuine inventory is stale, it returns an explicit empty result.

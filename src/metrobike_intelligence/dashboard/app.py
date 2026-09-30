@@ -12,6 +12,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 from metrobike_intelligence.dashboard.client import DashboardAPI, DashboardAPIError
+from metrobike_intelligence.dashboard.map_interaction import DoubleClickStartSelector
 from metrobike_intelligence.dashboard.view_models import (
     build_map_stations,
     parse_map_click,
@@ -92,7 +93,7 @@ def render() -> None:
         if location_method == "Click the map":
             selected_location = st.session_state.get("map_start_location")
             if selected_location is None:
-                st.caption("Click anywhere on the map to choose your starting point.")
+                st.caption("Double-click anywhere on the map to choose your starting point.")
             else:
                 latitude, longitude = selected_location
                 st.caption(f"Map selection: {latitude:.5f}, {longitude:.5f}")
@@ -446,7 +447,9 @@ def _map(
         zoom_start=13,
         tiles="OpenStreetMap",
         control_scale=True,
+        double_click_zoom=False,
     )
+    DoubleClickStartSelector().add_to(map_view)
     for station in stations:
         color = _color_hex(station["color"])
         tooltip = (
@@ -468,14 +471,9 @@ def _map(
             tooltip=folium.Tooltip(tooltip),
         ).add_to(map_view)
     if selected_location is not None:
-        folium.CircleMarker(
+        folium.Marker(
             location=selected_location,
-            radius=10,
-            color="#ffffff",
-            weight=3,
-            fill=True,
-            fill_color="#2563eb",
-            fill_opacity=1,
+            icon=folium.Icon(color="red", icon="map-marker", prefix="fa"),
             tooltip="Your starting location",
         ).add_to(map_view)
     state = st_folium(
@@ -503,7 +501,7 @@ def _legend(mode: str) -> None:
           <span><i style="background:#f59e0b"></i>2–3 {noun}</span>
           <span><i style="background:#ef4444"></i>0–1 {noun}</span>
           <span><i style="background:#64748b"></i>stale / unavailable / closed</span>
-          <span><i style="background:#2563eb"></i>your start</span>
+          <span>📍 your start (double-click map)</span>
         </div>
         """,
         unsafe_allow_html=True,

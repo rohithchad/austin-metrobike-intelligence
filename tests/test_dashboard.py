@@ -3,8 +3,10 @@ from pathlib import Path
 
 import httpx
 import pytest
+from folium import Map
 
 from metrobike_intelligence.dashboard.client import DashboardAPI, DashboardAPIError
+from metrobike_intelligence.dashboard.map_interaction import DoubleClickStartSelector
 from metrobike_intelligence.dashboard.view_models import (
     GOOD_COLOR,
     LOW_COLOR,
@@ -253,6 +255,18 @@ def test_map_click_coordinates_are_validated() -> None:
     assert parse_map_click({"last_clicked": None}) is None
     assert parse_map_click({"last_clicked": {"lat": 91, "lng": -97.7}}) is None
     assert parse_map_click({"last_clicked": {"lat": "30.2", "lng": -97.7}}) is None
+
+
+def test_map_selector_reserves_double_click_for_start_location() -> None:
+    map_view = Map(location=(30.2849, -97.7341), double_click_zoom=False)
+    DoubleClickStartSelector().add_to(map_view)
+
+    rendered = map_view.get_root().render()
+
+    assert '"doubleClickZoom": false' in rendered
+    assert 'map.off("click")' in rendered
+    assert 'map.on("dblclick"' in rendered
+    assert "window.Streamlit.setComponentValue(selected)" in rendered
 
 
 def test_mock_payload_is_serializable_for_documented_contract() -> None:

@@ -1107,3 +1107,28 @@ and its expanded explanation reported the 49/26/18/7 score weights.
 **Commit reference:** This status is included in `feat: select trip origin from map`; resolve
 its immutable hash with
 `git log -1 --format=%H --grep='^feat: select trip origin from map$'`.
+
+## Post-Milestone 20 — Double-click origin pin
+
+**Status:** Complete. Starting-point selection now requires a map double-click and renders a
+red pin icon rather than a blue circle. Leaflet's default double-click zoom is disabled so
+the gesture has one unambiguous purpose; ordinary single clicks do not select a start or
+trigger recommendations. Preset and custom-coordinate modes use the same pin marker.
+
+**Implementation:** A small Folium macro replaces streamlit-folium's map-level single-click
+bridge after component initialization, listens for `dblclick`, and returns only the validated
+latitude/longitude through the existing component channel. Station interactions remain
+available because only the map-level origin listener is replaced.
+
+**Tests and live verification:** The PostgreSQL-backed suite passed **80 tests** with the
+one existing Starlette/httpx deprecation warning; Ruff and diff checks passed. The rendered
+map regression test confirms double-click zoom is disabled, the ordinary click listener is
+removed, and the explicit double-click channel is installed. In the rebuilt live dashboard,
+an ordinary click left the origin unset and recommendations hidden. A true double-click at
+`30.28353, -97.73243` placed the red pin and displayed three genuine recommendations; the
+first was W 22nd/Pearl at 1,693 metres. The post-rerender map retained the selected origin
+without retaining a double-click zoom change.
+
+**Commit reference:** This status is included in `fix: require double-click for map origin`;
+resolve its immutable hash with
+`git log -1 --format=%H --grep='^fix: require double-click for map origin$'`.
