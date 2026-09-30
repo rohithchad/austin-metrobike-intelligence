@@ -61,6 +61,15 @@ class DashboardAPI:
     def observations(self, station_id: str, *, limit: int = 10) -> dict[str, Any]:
         return self._get(f"/stations/{station_id}/observations", params={"limit": limit})
 
+    def monitoring(self) -> dict[str, Any]:
+        return self._get("/monitoring")
+
+    def model_metrics(self) -> dict[str, Any]:
+        return self._get("/models/metrics")
+
+    def pipeline_status(self) -> dict[str, Any]:
+        return self._get("/pipelines/status")
+
     def _get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
             response = self._client.get(path, params=params)

@@ -58,11 +58,24 @@ def load_observations(api_base_url: str, station_id: str) -> dict[str, Any]:
         return api.observations(station_id, limit=10)
 
 
+@st.cache_data(ttl=15, show_spinner=False)
+def load_monitoring_data(api_base_url: str) -> tuple[dict, dict, dict]:
+    with DashboardAPI(api_base_url) as api:
+        return api.monitoring(), api.model_metrics(), api.pipeline_status()
+
+
 def render() -> None:
     api_base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
     _inject_styles()
-    _header()
 
+    with st.sidebar:
+        view = st.radio("View", ("Ride planner", "Pipeline monitoring"), horizontal=True)
+
+    if view == "Pipeline monitoring":
+        _monitoring_page(api_base_url)
+        return
+
+    _header()
     with st.sidebar:
         st.markdown("### Plan your ride")
         mode_label = st.radio(
@@ -128,6 +141,227 @@ def render() -> None:
 
     st.divider()
     _station_explorer(map_stations, api_base_url, mode, horizon)
+
+
+def _monitoring_page(api_base_url: str) -> None:
+    st.markdown(
+        """
+        <div class="hero monitoring-hero">
+          <div class="eyebrow">OPERATIONS · GENUINE MEASUREMENTS</div>
+          <h1>Pipeline and forecasting monitor</h1>
+          <p>Collector, Kafka, Spark, PostgreSQL, model evidence, and measured API latency.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.sidebar:
+        st.caption("No missing operational value is replaced with a sample number.")
+        if st.button("Refresh monitoring", width="stretch"):
+            st.cache_data.clear()
+            st.rerun()
+    try:
+        with st.spinner("Reading durable pipeline facts and runtime probes…"):
+            snapshot, model_metrics, pipeline_status = load_monitoring_data(api_base_url)
+    except DashboardAPIError as error:
+        st.error(str(error), icon="🚧")
+        st.info("Monitoring remains unavailable until the API and PostgreSQL are reachable.")
+        return
+
+    _state_notice(
+        str(snapshot["overall_state"]),
+        f"Monitoring checked {_format_timestamp(snapshot['checked_at'])}",
+    )
+    collector = snapshot["collector"]
+    database = snapshot["database"]
+    top = st.columns(5)
+    top[0].metric("Collector stations", _metric_value(collector.get("station_count")))
+    top[1].metric("Collector observations", _metric_value(collector.get("observation_count")))
+    top[2].metric("Collection cycles", _metric_value(collector.get("collection_cycles")))
+    top[3].metric("PostgreSQL observations", _metric_value(database.get("observation_count")))
+    top[4].metric("Source freshness", str(database.get("state", "unavailable")).upper())
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        _collector_monitor(collector)
+        _database_monitor(database)
+    with right:
+        _kafka_monitor(snapshot["kafka"])
+        _spark_monitor(snapshot["spark"])
+
+    st.divider()
+    _model_monitor(snapshot["model"], model_metrics)
+    st.divider()
+    _pipeline_monitor(pipeline_status)
+    st.divider()
+    _latency_monitor(snapshot["api_latency"])
+
+
+def _collector_monitor(payload: dict[str, Any]) -> None:
+    with st.container(border=True):
+        st.markdown("### Genuine collector")
+        _state_notice(str(payload["state"]), str(payload["reason"]))
+        columns = st.columns(3)
+        columns[0].metric("Cycles", _metric_value(payload.get("collection_cycles")))
+        columns[1].metric("Observations", _metric_value(payload.get("observation_count")))
+        columns[2].metric("Kafka pending", _metric_value(payload.get("pending_kafka_events")))
+        st.caption(
+            f"Latest collection: {_format_timestamp(payload.get('latest_collection_at'))} · "
+            f"age {_duration(payload.get('freshness_seconds'))} · "
+            f"SQLite integrity {payload.get('integrity') or 'unavailable'}"
+        )
+        st.metric(
+            "Quarantined / validation records",
+            _metric_value(payload.get("validation_failure_count")),
+            help="Includes explicit duplicate station-time observations; it is not hidden.",
+        )
+        failures = payload.get("validation_failure_counts", {})
+        if failures:
+            st.dataframe(
+                [{"Reason": name, "Count": count} for name, count in sorted(failures.items())],
+                width="stretch",
+                hide_index=True,
+            )
+
+
+def _database_monitor(payload: dict[str, Any]) -> None:
+    with st.container(border=True):
+        st.markdown("### PostgreSQL writes")
+        _state_notice(str(payload["state"]), str(payload["reason"]))
+        states = payload.get("station_states", {})
+        columns = st.columns(3)
+        columns[0].metric("Available stations", _metric_value(states.get("available")))
+        columns[1].metric("Stale stations", _metric_value(states.get("stale")))
+        columns[2].metric("Unavailable stations", _metric_value(states.get("unavailable")))
+        st.caption(
+            f"Latest source: {_format_timestamp(payload.get('latest_source_observation_at'))} · "
+            f"latest receipt write: {_format_timestamp(payload.get('latest_database_write_at'))} · "
+            f"collector source lag {_duration(payload.get('collector_source_lag_seconds'))}"
+        )
+
+
+def _kafka_monitor(payload: dict[str, Any]) -> None:
+    with st.container(border=True):
+        st.markdown("### Kafka")
+        _state_notice(str(payload["state"]), str(payload["reason"]))
+        columns = st.columns(3)
+        columns[0].metric("Topic messages", _metric_value(payload.get("message_count")))
+        columns[1].metric(
+            "Collector pending", _metric_value(payload.get("pending_collector_events"))
+        )
+        columns[2].metric(
+            "Delivery failures", _metric_value(payload.get("failed_collector_events"))
+        )
+        offsets = payload.get("partition_end_offsets", {})
+        st.caption(
+            f"Topic: {payload.get('topic')} · partitions: "
+            f"{_metric_value(payload.get('partition_count'))} · end offsets: "
+            + (", ".join(f"p{key}={value}" for key, value in offsets.items()) or "unavailable")
+        )
+        st.caption(
+            "Oldest pending collector event: "
+            f"{_format_timestamp(payload.get('oldest_pending_collector_event_at'))}"
+        )
+
+
+def _spark_monitor(payload: dict[str, Any]) -> None:
+    with st.container(border=True):
+        st.markdown("### Spark processing")
+        _state_notice(str(payload["state"]), str(payload["reason"]))
+        columns = st.columns(3)
+        columns[0].metric("Accepted files", payload["accepted_parquet_files"])
+        columns[1].metric("Quarantine files", payload["quarantine_parquet_files"])
+        columns[2].metric("DB receipts", payload["streaming_receipt_count"])
+        st.caption(
+            f"Latest checkpoint: {_format_timestamp(payload.get('latest_checkpoint_at'))} · "
+            f"latest PostgreSQL write: {_format_timestamp(payload.get('latest_database_write_at'))}"
+        )
+
+
+def _model_monitor(model: dict[str, Any], metrics: dict[str, Any]) -> None:
+    st.markdown("### Forecast model evidence")
+    _state_notice(str(model["state"]), str(model["reason"]))
+    columns = st.columns(4)
+    columns[0].metric("Registered versions", model["registered_model_count"])
+    columns[1].metric("XGBoost versions", model["xgboost_model_count"])
+    columns[2].metric("Stored forecasts", model["forecast_count"])
+    columns[3].metric(
+        "Latest training", model.get("latest_xgboost_training_status") or "UNAVAILABLE"
+    )
+    st.caption(
+        "Latest registered model: "
+        f"{model.get('latest_model_name') or 'unavailable'} · "
+        f"version {model.get('latest_model_version') or 'unavailable'} · "
+        f"{model.get('latest_model_algorithm') or 'unavailable'}"
+    )
+    rows = []
+    for item in metrics.get("items", []):
+        rows.append(
+            {
+                "Type": item["evaluation_type"],
+                "Algorithm": item["algorithm"],
+                "Horizon": item["horizon_minutes"],
+                "State": item["status"],
+                "Labels": item["labeled_rows"],
+                "Test bikes MAE": item.get("test_bikes_mae"),
+                "Test bikes RMSE": item.get("test_bikes_rmse"),
+                "Test docks MAE": item.get("test_docks_mae"),
+                "Test docks RMSE": item.get("test_docks_rmse"),
+                "Reason": item.get("insufficiency_reason"),
+            }
+        )
+    if rows:
+        st.dataframe(rows, width="stretch", hide_index=True)
+    else:
+        st.info("No recorded forecast evaluation metrics are available.")
+
+
+def _pipeline_monitor(payload: dict[str, Any]) -> None:
+    st.markdown("### Durable pipeline run records")
+    components = payload.get("components", [])
+    if not components:
+        st.info("No durable pipeline runs are recorded.")
+        return
+    st.dataframe(
+        [
+            {
+                "Component": item["component"],
+                "Stage": item["stage"],
+                "State": item["status"],
+                "Started": item.get("started_at"),
+                "Finished": item.get("finished_at"),
+                "Read": item.get("records_read"),
+                "Written": item.get("records_written"),
+            }
+            for item in components
+        ],
+        width="stretch",
+        hide_index=True,
+    )
+
+
+def _latency_monitor(payload: dict[str, Any]) -> None:
+    st.markdown("### Instrumented API latency")
+    _state_notice(str(payload["state"]), str(payload["reason"]))
+    columns = st.columns(4)
+    columns[0].metric("Samples", payload["sample_count"])
+    columns[1].metric("Mean", _milliseconds(payload.get("mean_ms")))
+    columns[2].metric("p95", _milliseconds(payload.get("p95_ms")))
+    columns[3].metric("Server errors", payload["error_count"])
+    if payload.get("routes"):
+        st.dataframe(payload["routes"], width="stretch", hide_index=True)
+
+
+def _state_notice(state: str, message: str) -> None:
+    label = state.replace("_", " ").upper()
+    text = f"{label} · {message}"
+    if state == "available":
+        st.success(text)
+    elif state == "stale":
+        st.warning(text)
+    elif state == "insufficient_history":
+        st.info(text)
+    else:
+        st.error(text)
 
 
 def _header() -> None:
@@ -357,6 +591,31 @@ def _metric_value(value: object) -> str:
     if isinstance(value, (int, float)):
         return f"{float(value):.1f}"
     return str(value)
+
+
+def _duration(value: object) -> str:
+    if value is None:
+        return "unavailable"
+    try:
+        seconds = max(0, int(float(value)))
+    except (TypeError, ValueError):
+        return str(value)
+    if seconds >= 86_400:
+        return f"{seconds / 86_400:.1f} d"
+    if seconds >= 3_600:
+        return f"{seconds / 3_600:.1f} h"
+    if seconds >= 60:
+        return f"{seconds / 60:.1f} min"
+    return f"{seconds} s"
+
+
+def _milliseconds(value: object) -> str:
+    if value is None:
+        return "unavailable"
+    try:
+        return f"{float(value):.1f} ms"
+    except (TypeError, ValueError):
+        return str(value)
 
 
 def _format_timestamp(value: object) -> str:

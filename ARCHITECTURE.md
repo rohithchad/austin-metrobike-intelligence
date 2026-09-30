@@ -250,6 +250,28 @@ plain-language explanations for at most three stations. The UI renders typed emp
 API-error and stale states without substituting fixtures or client-side guesses. A short
 cache reduces duplicate API calls, while an explicit refresh clears it.
 
+## Operations monitoring boundary
+
+`GET /monitoring` combines durable facts with bounded read-only probes; it does not pretend
+to be an orchestrator. FastAPI reads the collector SQLite and Spark state volumes through
+read-only mounts, queries PostgreSQL through the existing service connection, and asks Kafka
+for topic metadata and partition watermarks without joining a consumer group or committing
+offsets. The collector remains independently writable and restartable.
+
+Collector freshness comes from its durable last ingestion time and reports persisted cycle,
+station, observation, quarantine and outbox counts. Kafka reports broker reachability and
+currently retained topic messages. Spark health is checkpoint activity plus Parquet/archive
+and PostgreSQL-receipt evidence; it cannot prove a driver process is running. PostgreSQL
+freshness compares its newest source event with wall clock and the collector's newest source
+event. These distinct clocks make a healthy collector and stale serving database visible at
+the same time instead of collapsing the system into a misleading binary status.
+
+Model state comes only from registered versions and recorded training runs. A failed
+all-horizon data gate is `insufficient_history`, with NULL scores preserved in the metrics
+table. API middleware measures completed requests into a bounded process-local window and
+adds a `Server-Timing` response header; the window resets on process restart. The Streamlit
+monitoring view renders all four states and consumes only FastAPI, just like the ride planner.
+
 ## Repository layout
 
 ```

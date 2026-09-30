@@ -25,6 +25,7 @@ def test_openapi_documents_every_milestone_16_endpoint() -> None:
         "/recommendations",
         "/models/metrics",
         "/pipelines/status",
+        "/monitoring",
     } <= set(schema["paths"])
     assert "StationDetail" in schema["components"]["schemas"]
     assert "ForecastListResponse" in schema["components"]["schemas"]
@@ -39,6 +40,10 @@ def test_compose_api_uses_postgres_service_host_and_healthcheck() -> None:
     assert "@postgres:5432/metrobike" in compose
     assert '"${API_PORT:-8000}:8000"' in compose
     assert "http://localhost:8000/health" in compose
+    assert "COLLECTOR_DATABASE_PATH: /var/lib/metrobike-collector/observations.sqlite3" in compose
+    assert "SPARK_STATE_PATH: /var/lib/metrobike-spark" in compose
+    assert "collector-data:/var/lib/metrobike-collector:ro" in compose
+    assert "spark-state:/var/lib/metrobike-spark:ro" in compose
 
 
 def test_health_returns_clear_error_when_database_is_unconfigured(monkeypatch) -> None:
@@ -332,3 +337,27 @@ def test_forecasts_recommendations_metrics_and_pipeline_endpoints(api_client) ->
     assert components["feature_dataset"]["status"] == "succeeded"
     assert components["xgboost_training"]["status"] == "insufficient_data"
     assert components["station_observations"]["records_written"] == 3
+
+
+@pytest.mark.integration
+def test_monitoring_endpoint_exposes_real_database_and_instrumented_latency(
+    api_client, monkeypatch
+) -> None:
+    client, _, _ = api_client
+    monkeypatch.delenv("COLLECTOR_DATABASE_PATH", raising=False)
+    monkeypatch.delenv("KAFKA_BOOTSTRAP_SERVERS", raising=False)
+    monkeypatch.delenv("SPARK_STATE_PATH", raising=False)
+
+    response = client.get("/monitoring")
+
+    assert response.status_code == 200
+    assert "app;dur=" in response.headers["server-timing"]
+    payload = response.json()
+    assert payload["collector"]["state"] == "unavailable"
+    assert payload["kafka"]["state"] == "unavailable"
+    assert payload["spark"]["state"] == "unavailable"
+    assert payload["database"]["observation_count"] == 3
+    assert payload["database"]["station_count"] == 3
+    assert payload["model"]["state"] == "insufficient_history"
+    assert payload["api_latency"]["state"] == "available"
+    assert payload["api_latency"]["sample_count"] >= 1

@@ -5,10 +5,10 @@ operational data, availability forecasts, an API, and an interactive dashboard.
 
 ## Current scope
 
-The genuine-data platform, typed FastAPI boundary, and consumer-facing Streamlit dashboard
-are complete through Milestone 17. Genuine history is not yet sufficient to train a
-production XGBoost model, so the product truthfully exposes persistence baselines and
-suppresses recommendations when station inventory is stale.
+The genuine-data platform, typed FastAPI boundary, consumer-facing Streamlit dashboard,
+and operations monitoring view are complete through Milestone 18. Genuine history is not
+yet sufficient to train a production XGBoost model, so the product truthfully exposes
+persistence baselines and suppresses recommendations when station inventory is stale.
 
 Milestone 2 adds a reusable client for Austin's live GBFS 3.0 discovery, station
 information, and station status feeds. It normalizes the published multilingual station
@@ -604,6 +604,7 @@ contract is at `/openapi.json`. Available endpoints are:
 | `GET /recommendations` | Top-three arrival-aware pickup or return recommendations from Milestone 15 |
 | `GET /models/metrics` | Latest recorded baseline and XGBoost horizon evidence, including insufficiency |
 | `GET /pipelines/status` | Latest durable pipeline, feature, evaluation, training and persistence state |
+| `GET /monitoring` | Read-only collector, Kafka, Spark, PostgreSQL, model and measured API-latency state |
 
 Examples:
 
@@ -614,6 +615,7 @@ curl 'http://localhost:8000/forecasts?station_id=108&forecast_source=persistence
 curl 'http://localhost:8000/recommendations?latitude=30.2672&longitude=-97.7431&mode=pickup'
 curl 'http://localhost:8000/models/metrics'
 curl 'http://localhost:8000/pipelines/status'
+curl 'http://localhost:8000/monitoring'
 ```
 
 Missing station IDs return 404, invalid parameters return 422, and unavailable PostgreSQL
@@ -652,6 +654,30 @@ The dashboard container is limited to 1 CPU and 1 GB, restarts unless stopped, a
 
 ```sh
 docker compose stop dashboard api
+```
+
+## Pipeline and forecast monitoring
+
+Choose **Pipeline monitoring** in the Streamlit sidebar or query `GET /monitoring`. The
+view reports genuine collector station/cycle/observation counts, the last collection time,
+durable quarantine counters, Kafka topic watermarks, Spark checkpoint and Parquet activity,
+PostgreSQL write/source lag, registered model evidence, actual stored evaluation metrics,
+and process-local API latency. It never inserts placeholder operational values.
+
+Every component carries one explicit state: `available`, `unavailable`, `stale`, or
+`insufficient_history`. Kafka totals are retained messages inferred from current low/high
+partition watermarks, not an all-time business counter. Spark state is inferred from the
+durable checkpoint/archive volume; a stale checkpoint says processing is inactive or lagging,
+not why. API latency is a bounded 2,000-request in-memory window and resets when the API
+process restarts. PostgreSQL and model metrics remain durable.
+
+The API mounts the collector and Spark named volumes read-only. Monitoring therefore does
+not write to, restart, or otherwise coordinate the collector. Useful commands are:
+
+```sh
+curl -s http://localhost:8000/monitoring | python -m json.tool
+docker compose --profile api --profile dashboard ps api dashboard
+docker compose logs --tail=50 --no-color api dashboard
 ```
 
 ## Session convention

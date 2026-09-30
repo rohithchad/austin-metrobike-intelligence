@@ -140,12 +140,18 @@ services:
       ["uvicorn", "metrobike_intelligence.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       DATABASE_URL: postgresql+psycopg://metrobike:${POSTGRES_PASSWORD}@postgres:5432/metrobike
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_INTERNAL_BOOTSTRAP_SERVERS:-kafka:29092}
+      COLLECTOR_DATABASE_PATH: /var/lib/metrobike-collector/observations.sqlite3
+      SPARK_STATE_PATH: /var/lib/metrobike-spark
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "${API_PORT:-8000}:8000"
     mem_limit: 512m
     cpus: 0.5
     restart: unless-stopped
+    volumes:
+      - collector-data:/var/lib/metrobike-collector:ro
+      - spark-state:/var/lib/metrobike-spark:ro
     depends_on:
       postgres:
         condition: service_healthy

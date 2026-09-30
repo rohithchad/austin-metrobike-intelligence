@@ -62,6 +62,8 @@ def test_persists_raw_and_normalized_observations_once(tmp_path: Path) -> None:
     assert status.observations == 1
     assert status.stations == 1
     assert status.pending_kafka_events == 1
+    assert status.failed_kafka_events == 0
+    assert status.oldest_pending_kafka_at is not None
 
 
 def test_compose_collector_is_persistent_restartable_and_health_checked() -> None:

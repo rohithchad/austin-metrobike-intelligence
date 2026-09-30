@@ -12,11 +12,17 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
 
 from metrobike_intelligence.api import repository
+from metrobike_intelligence.api.monitoring import (
+    APILatencyTracker,
+    RequestTimer,
+    build_monitoring_snapshot,
+)
 from metrobike_intelligence.api.schemas import (
     ErrorResponse,
     ForecastListResponse,
     HealthResponse,
     ModelMetricsResponse,
+    MonitoringResponse,
     ObservationListResponse,
     PipelineStatusResponse,
     RecommendationResponse,
@@ -33,6 +39,7 @@ from metrobike_intelligence.recommendations import (
 from metrobike_intelligence.storage.postgres import connect
 
 configure_logging()
+api_latency_tracker = APILatencyTracker()
 
 DATABASE_ERROR_RESPONSE = {503: {"model": ErrorResponse}}
 NOT_FOUND_RESPONSE = {404: {"model": ErrorResponse}, **DATABASE_ERROR_RESPONSE}
@@ -46,7 +53,7 @@ app = FastAPI(
         "retain source freshness, and forecast responses identify learned versus persistence "
         "estimates without fabricating unavailable model output."
     ),
-    version="0.2.0",
+    version="0.3.0",
     openapi_tags=[
         {"name": "operations", "description": "Service and pipeline health."},
         {"name": "stations", "description": "Station metadata and observed inventory."},
@@ -74,6 +81,22 @@ def get_database_connection() -> Iterator[psycopg.Connection]:
 
 DatabaseConnection = Annotated[psycopg.Connection, Depends(get_database_connection)]
 StationId = Annotated[str, Path(min_length=1, max_length=128)]
+
+
+@app.middleware("http")
+async def record_api_latency(request: Request, call_next):
+    """Measure actual in-process latency without persisting request contents."""
+    timer = RequestTimer()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["Server-Timing"] = f"app;dur={timer.elapsed_ms:.3f}"
+        return response
+    finally:
+        route = request.scope.get("route")
+        route_name = getattr(route, "path", request.url.path)
+        api_latency_tracker.observe(route_name, status_code, timer.elapsed_ms)
 
 
 @app.exception_handler(psycopg.Error)
@@ -254,6 +277,20 @@ def model_metrics(connection: DatabaseConnection) -> ModelMetricsResponse:
 def pipeline_status(connection: DatabaseConnection) -> PipelineStatusResponse:
     """Report latest durable run records and observation persistence state."""
     return PipelineStatusResponse.model_validate(repository.fetch_pipeline_status(connection))
+
+
+@app.get(
+    "/monitoring",
+    response_model=MonitoringResponse,
+    responses=DATABASE_ERROR_RESPONSE,
+    tags=["operations"],
+    summary="Get collector, streaming, persistence, model, and API monitoring",
+)
+def monitoring(connection: DatabaseConnection) -> MonitoringResponse:
+    """Combine durable facts with read-only runtime probes and explicit unavailable states."""
+    return MonitoringResponse.model_validate(
+        build_monitoring_snapshot(connection, api_latency_tracker)
+    )
 
 
 def _require_timezone(value: datetime | None, field_name: str) -> None:

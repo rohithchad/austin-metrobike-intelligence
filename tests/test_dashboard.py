@@ -26,6 +26,9 @@ def test_dashboard_client_uses_fastapi_contract() -> None:
             "/forecasts": {"items": [{"horizon_minutes": 60}]},
             "/recommendations": {"status": "ok", "recommendations": []},
             "/stations/1/observations": {"station_id": "1", "items": []},
+            "/monitoring": {"overall_state": "available"},
+            "/models/metrics": {"status": "available", "items": []},
+            "/pipelines/status": {"components": []},
         }
         return httpx.Response(200, json=payloads[request.url.path])
 
@@ -37,11 +40,17 @@ def test_dashboard_client_uses_fastapi_contract() -> None:
             api.recommendations(latitude=30.28, longitude=-97.74, mode="pickup")["status"] == "ok"
         )
         assert api.observations("1")["station_id"] == "1"
+        assert api.monitoring()["overall_state"] == "available"
+        assert api.model_metrics()["status"] == "available"
+        assert api.pipeline_status()["components"] == []
 
     assert requests[1].url.params["limit"] == "200"
     assert requests[2].url.params["horizon_minutes"] == "60"
     assert requests[3].url.params["mode"] == "pickup"
     assert requests[4].url.params["limit"] == "10"
+    assert requests[5].url.path == "/monitoring"
+    assert requests[6].url.path == "/models/metrics"
+    assert requests[7].url.path == "/pipelines/status"
 
 
 @pytest.mark.parametrize(

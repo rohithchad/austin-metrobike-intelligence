@@ -280,3 +280,23 @@ Use deterministic presentation transforms and an HTTP-client boundary for unit t
 Capture genuine screenshots only from the running Compose application, retaining stale and
 empty states when those are the true production records rather than staging fake data for a
 more attractive image.
+
+## ADR-023: Monitor through read-only evidence and explicit partial-health states
+
+Expose one typed monitoring aggregate from FastAPI and render it as a second Streamlit view.
+Mount the collector SQLite and Spark state volumes read-only into the API. Probe Kafka with
+metadata/watermark calls that neither consume nor commit events. Keep the collector entirely
+independent: monitoring must never become a prerequisite, leader election mechanism, or
+write path for collection.
+
+Represent `available`, `unavailable`, `stale`, and `insufficient_history` independently.
+Use source and ingestion timestamps to reveal collector-to-PostgreSQL lag, durable quarantine
+metrics for validation failures, checkpoint modification time for Spark activity, registered
+model/training records for forecast readiness, and actual persisted evaluation rows for
+metrics. Do not infer XGBoost availability from a baseline model or replace NULL scores.
+
+Measure API latency inside the application and retain only a bounded 2,000-request,
+process-local window with per-route counts, errors, mean, p95 and maximum. Add `Server-Timing`
+to responses. This is honest lightweight local instrumentation, not a durable SLO system;
+restart resets are explicit. Kafka watermark counts and Spark filesystem activity are also
+diagnostic evidence rather than end-to-end delivery guarantees.

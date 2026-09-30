@@ -279,6 +279,68 @@ def fetch_pipeline_status(connection) -> dict[str, Any]:
     return {"checked_at": checked_at, "components": components}
 
 
+def fetch_monitoring_facts(connection) -> dict[str, Any]:
+    """Return durable monitoring facts without inferring external process health."""
+    facts = _one(
+        connection,
+        """
+        SELECT
+            (SELECT count(*) FROM stations)::bigint AS station_count,
+            (SELECT count(*) FROM station_availability)::bigint AS observation_count,
+            (SELECT count(*) FROM streaming_event_receipts)::bigint
+                AS streaming_receipt_count,
+            (SELECT max(source_status_updated_at) FROM station_availability)
+                AS latest_source_observation_at,
+            (SELECT max(ingested_at) FROM station_availability) AS latest_ingested_at,
+            (SELECT max(persisted_at) FROM streaming_event_receipts)
+                AS latest_database_write_at,
+            (SELECT count(*) FROM model_versions)::bigint AS registered_model_count,
+            (SELECT count(*) FROM model_versions WHERE algorithm='xgboost')::bigint
+                AS xgboost_model_count,
+            (SELECT count(*) FROM forecasts)::bigint AS forecast_count
+        """,
+    )
+    facts["station_states"] = _one(
+        connection,
+        """
+        SELECT jsonb_build_object(
+            'available',count(*) FILTER (WHERE freshness_status IN ('fresh','delayed')),
+            'stale',count(*) FILTER (WHERE freshness_status='stale'),
+            'unavailable',count(*) FILTER (WHERE freshness_status='unavailable')
+        ) AS value
+        FROM analytics_current_station_availability
+        """,
+    )["value"]
+    latest_model = _optional(
+        connection,
+        """SELECT model_name,version,algorithm FROM model_versions
+           ORDER BY created_at DESC,id DESC LIMIT 1""",
+    )
+    facts.update(
+        {
+            "latest_model_name": latest_model["model_name"] if latest_model else None,
+            "latest_model_version": latest_model["version"] if latest_model else None,
+            "latest_model_algorithm": latest_model["algorithm"] if latest_model else None,
+        }
+    )
+    latest_training = _optional(
+        connection,
+        """SELECT status,completed_at FROM xgboost_training_runs
+           ORDER BY started_at DESC LIMIT 1""",
+    )
+    facts.update(
+        {
+            "latest_xgboost_training_status": (
+                latest_training["status"] if latest_training else None
+            ),
+            "latest_xgboost_completed_at": (
+                latest_training["completed_at"] if latest_training else None
+            ),
+        }
+    )
+    return facts
+
+
 def _derived_pipeline_components(connection) -> list[dict[str, Any]]:
     components: list[dict[str, Any]] = []
     specifications = (

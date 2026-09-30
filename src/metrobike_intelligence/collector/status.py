@@ -19,10 +19,14 @@ class CollectorStatus:
     stations: int
     quarantined_records: int
     pending_kafka_events: int
+    failed_kafka_events: int
+    oldest_pending_kafka_at: str | None
     latest_snapshot_source: str | None
     latest_observation_source: str | None
     latest_ingested_at: str | None
     latest_ingestion_age_seconds: int | None
+    quality_counts: dict[str, int]
+    latest_cycle_quality_counts: dict[str, int]
 
 
 def read_collector_status(
@@ -51,12 +55,27 @@ def read_collector_status(
             FROM station_observations
             """
         ).fetchone()
-        quarantined = connection.execute(
-            "SELECT count(*) FROM quarantined_records"
-        ).fetchone()[0]
-        pending = connection.execute(
-            "SELECT count(*) FROM kafka_outbox WHERE published_at IS NULL"
-        ).fetchone()[0]
+        quarantined = connection.execute("SELECT count(*) FROM quarantined_records").fetchone()[0]
+        pending, failed, oldest_pending = connection.execute(
+            """SELECT count(*),
+                      sum(CASE WHEN attempt_count > 0 OR last_error IS NOT NULL THEN 1 ELSE 0 END),
+                      min(created_at)
+               FROM kafka_outbox WHERE published_at IS NULL"""
+        ).fetchone()
+        quality_counts = {
+            str(name): int(count)
+            for name, count in connection.execute(
+                """SELECT metric_name,sum(metric_count)
+                   FROM snapshot_quality_metrics GROUP BY metric_name"""
+            ).fetchall()
+        }
+        latest_cycle_quality_counts = {
+            str(name): int(count)
+            for name, count in connection.execute(
+                """SELECT metric_name,metric_count FROM snapshot_quality_metrics
+                   WHERE raw_snapshot_id=(SELECT max(id) FROM raw_snapshots)"""
+            ).fetchall()
+        }
     finally:
         connection.close()
 
@@ -74,10 +93,14 @@ def read_collector_status(
         stations=int(stations),
         quarantined_records=int(quarantined),
         pending_kafka_events=int(pending),
+        failed_kafka_events=int(failed or 0),
+        oldest_pending_kafka_at=oldest_pending,
         latest_snapshot_source=latest_snapshot,
         latest_observation_source=latest_observation,
         latest_ingested_at=latest_ingested,
         latest_ingestion_age_seconds=age,
+        quality_counts=quality_counts,
+        latest_cycle_quality_counts=latest_cycle_quality_counts,
     )
 
 

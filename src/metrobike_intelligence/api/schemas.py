@@ -201,3 +201,106 @@ class PipelineComponent(APIModel):
 class PipelineStatusResponse(APIModel):
     checked_at: datetime
     components: list[PipelineComponent]
+
+
+MonitoringState = Literal["available", "unavailable", "stale", "insufficient_history"]
+
+
+class CollectorMonitoring(APIModel):
+    state: MonitoringState
+    reason: str
+    integrity: str | None = None
+    collection_cycles: int | None = Field(default=None, ge=0)
+    station_count: int | None = Field(default=None, ge=0)
+    observation_count: int | None = Field(default=None, ge=0)
+    validation_failure_count: int | None = Field(default=None, ge=0)
+    validation_failure_counts: dict[str, int] = Field(default_factory=dict)
+    latest_cycle_quality_counts: dict[str, int] = Field(default_factory=dict)
+    pending_kafka_events: int | None = Field(default=None, ge=0)
+    failed_kafka_events: int | None = Field(default=None, ge=0)
+    oldest_pending_kafka_at: datetime | None = None
+    latest_collection_at: datetime | None = None
+    latest_source_at: datetime | None = None
+    freshness_seconds: int | None = Field(default=None, ge=0)
+
+
+class KafkaMonitoring(APIModel):
+    state: MonitoringState
+    reason: str
+    topic: str
+    partition_count: int | None = Field(default=None, ge=0)
+    message_count: int | None = Field(default=None, ge=0)
+    partition_end_offsets: dict[str, int]
+    pending_collector_events: int | None = Field(default=None, ge=0)
+    failed_collector_events: int | None = Field(default=None, ge=0)
+    oldest_pending_collector_event_at: datetime | None = None
+
+
+class SparkMonitoring(APIModel):
+    state: MonitoringState
+    reason: str
+    accepted_parquet_files: int = Field(ge=0)
+    quarantine_parquet_files: int = Field(ge=0)
+    checkpoint_file_count: int = Field(ge=0)
+    latest_checkpoint_at: datetime | None
+    streaming_receipt_count: int = Field(ge=0)
+    latest_database_write_at: datetime | None
+
+
+class DatabaseMonitoring(APIModel):
+    state: MonitoringState
+    reason: str
+    station_count: int = Field(ge=0)
+    station_states: dict[str, int]
+    observation_count: int = Field(ge=0)
+    streaming_receipt_count: int = Field(ge=0)
+    latest_source_observation_at: datetime | None
+    latest_ingested_at: datetime | None
+    latest_database_write_at: datetime | None
+    source_age_seconds: int | None = Field(default=None, ge=0)
+    collector_source_lag_seconds: int | None = Field(default=None, ge=0)
+
+
+class ModelMonitoring(APIModel):
+    state: MonitoringState
+    reason: str
+    registered_model_count: int = Field(ge=0)
+    xgboost_model_count: int = Field(ge=0)
+    latest_model_name: str | None
+    latest_model_version: str | None
+    latest_model_algorithm: str | None
+    latest_xgboost_training_status: str | None
+    latest_xgboost_completed_at: datetime | None
+    forecast_count: int = Field(ge=0)
+
+
+class RouteLatency(APIModel):
+    route: str
+    sample_count: int = Field(ge=1)
+    error_count: int = Field(ge=0)
+    mean_ms: float = Field(ge=0)
+    p95_ms: float = Field(ge=0)
+    max_ms: float = Field(ge=0)
+
+
+class APILatencyMonitoring(APIModel):
+    state: MonitoringState
+    reason: str
+    instrumented_since: datetime
+    sample_count: int = Field(ge=0)
+    error_count: int = Field(ge=0)
+    mean_ms: float | None = Field(default=None, ge=0)
+    p95_ms: float | None = Field(default=None, ge=0)
+    max_ms: float | None = Field(default=None, ge=0)
+    routes: list[RouteLatency]
+
+
+class MonitoringResponse(APIModel):
+    checked_at: datetime
+    overall_state: MonitoringState
+    collector: CollectorMonitoring
+    kafka: KafkaMonitoring
+    spark: SparkMonitoring
+    database: DatabaseMonitoring
+    model: ModelMonitoring
+    api_latency: APILatencyMonitoring

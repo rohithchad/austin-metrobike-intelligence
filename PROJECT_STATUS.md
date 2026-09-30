@@ -767,3 +767,83 @@ inspection passed. The only warning is the existing Starlette test-client deprec
 **Next step:** Stop here and await the user's Milestone 18 scope. Keep genuine collection
 and streaming persistence healthy so station freshness can recover; the dashboard must
 continue suppressing recommendations while its PostgreSQL source remains stale.
+
+## Milestone 18 — data pipeline and forecasting monitoring
+
+**Status:** Complete. The monitoring API and Streamlit operations view are running through
+Docker Compose and display genuine local facts with explicit `available`, `unavailable`,
+`stale`, and `insufficient_history` states. The collector was not restarted or made
+dependent on monitoring.
+
+**Delivered:** `GET /monitoring` combines read-only collector SQLite counters, Kafka topic
+metadata/watermarks, durable Spark checkpoint/Parquet evidence, PostgreSQL persistence and
+source lag, registered model/training facts, and a bounded process-local API latency window.
+Strict Pydantic schemas document every state. The API mounts `collector-data` and
+`spark-state` read-only and never consumes Kafka messages or commits offsets. Middleware
+records route-normalized sample/error counts plus mean, p95 and maximum latency and adds a
+`Server-Timing` header. The Streamlit sidebar now switches between the ride planner and a
+monitoring page with component cards, genuine validation counts, recorded evaluation
+metrics and durable pipeline-run rows. Missing facts remain absent or explicitly
+unavailable rather than becoming display defaults.
+
+Kafka health deliberately combines two different facts: broker/topic reachability and the
+collector's durable delivery evidence. A reachable broker is marked stale when the outbox
+contains recorded delivery failures. Kafka message count is the current retained
+high-minus-low watermark total, not an all-time count. Spark state is based on checkpoint
+activity and cannot by itself prove a driver process is running. API latency is a maximum
+2,000-request memory window and resets with the API process; database/model/run facts are
+durable.
+
+**Genuine verification:** At the final browser render on `2026-09-30`, the monitoring page
+showed **86 stations, 596 collection cycles, 13,172 normalized collector observations**, and
+latest collection around `2026-09-30T02:13Z`; collector integrity/freshness was available.
+It also showed **38,012 quarantined records** with their genuine rejection categories.
+Kafka broker metadata was reachable with three in-sync partitions and **11,416 retained
+topic messages**, but delivery health was correctly **stale** because **1,649** collector
+events were pending and **500** had recorded delivery timeouts; the oldest pending event was
+from `2026-09-30T01:31Z`. Collection continued independently and no pending event was
+deleted or fabricated.
+
+Spark was truthfully **stale**: 76 checkpoint files existed, with 7 accepted and 3
+quarantine Parquet files, but the newest checkpoint was
+`2026-09-29T09:22:09.574871Z`. PostgreSQL was likewise **stale**, containing **270 genuine
+observations across 86 stations**, 170 streaming receipts, latest source time
+`2026-09-29T09:17:10Z`, and latest receipt write
+`2026-09-29T09:19:42.867184Z`. The model panel showed persistence version `1`, **430 stored
+forecasts, 0 XGBoost versions**, and `insufficient_history`. Actual metric rows showed the
+narrow 30-minute persistence sample (99 labels, zero recorded holdout error) and preserved
+NULL metrics/insufficiency for unsupported methods and horizons. The rendered latency panel
+contained 9 measured requests, zero server errors, and a measured 304.5 ms p95 at that
+instant; these restart-scoped values are not presented as a durable SLO.
+
+**Run and monitor:** Start only the presentation services while preserving the independent
+collector:
+
+```sh
+docker compose --profile api --profile dashboard up -d --build api dashboard
+curl -s http://localhost:8000/monitoring | python -m json.tool
+docker compose --profile api --profile dashboard ps api dashboard
+docker compose logs --tail=50 --no-color api dashboard collector
+```
+
+Open `http://localhost:8501` and select **Pipeline monitoring**. At verification, API,
+dashboard, collector, Kafka and PostgreSQL containers were all Docker-healthy even though
+the data-path monitor correctly exposed delivery and persistence staleness; container health
+is not treated as end-to-end pipeline health.
+
+**Tests:** Full suite with PostgreSQL integration: **71 passed**. New tests cover latency
+windows, collector counters/freshness, broker watermarks without commits, outbox-failure
+correlation, Spark available/stale/unavailable state, PostgreSQL lag, model history gates,
+the typed `/monitoring` endpoint, read-only Compose mounts and dashboard HTTP contracts.
+Ruff, targeted formatting, Python compilation, all-profile Compose validation,
+`git diff --check`, live endpoint inspection, container health and browser accessibility
+inspection passed. The only warning is the existing Starlette test-client deprecation.
+
+**Commit reference:** This status is included in
+`feat: add pipeline and model monitoring`; resolve its immutable hash with
+`git log -1 --format=%H --grep='^feat: add pipeline and model monitoring$'`.
+
+**Next step:** Stop here and await the user's Milestone 19 scope. Preserve all volumes and
+the single collector. The Kafka delivery backlog and stopped/stale Spark/PostgreSQL path are
+now visible and should be investigated before treating serving data as current; do not
+erase or replay durable state merely to make the dashboard green.
